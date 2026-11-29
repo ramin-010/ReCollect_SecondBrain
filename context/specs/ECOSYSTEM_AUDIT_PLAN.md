@@ -121,3 +121,17 @@ No AI spend for the audits themselves (code reading and dev runs; the buddy's ni
 ## 5. Findings by flow (filled in as each session runs)
 - F1: the time audit above (`context/research/audits/2026-11-29-time-pipeline-audit.md`) is its boundary map; the moved-clock run waits for stage 3.
 - Boundaries of every flow: the edges audit (`2026-11-29-edges-audit.md`) is the first pass; each flow's session re-reads its rows.
+
+## 6. The lock screen: a pin or the buddy's line (11-29 evening, his report and his word)
+**Found on his account (read-only, his permission):** from 27 to 29 Nov the lock screen showed pins a Claude chat had set on his ask (short sayings, 13 hours a day, Friday to Sunday), because a pin won its whole window; the app showed the buddy's lines meanwhile. And the lock check marked nearly every line that named his own project as "names a private thing": the night gave the check every work-log line as a private fact (his own projects' too), and the check's words "what they work on at their job" had no way to tell a side project from a job.
+
+**His word:** "pin is great, but the buddy should decide which weighs more at the moment, a pin or the buddy's actual line"; the pins hit for two days, then went stale.
+
+**Built (code only, no AI call when the phone asks; `lockChoice` in `services/reminders/lockPins.service.ts`, used by `getAmbient`):**
+- A **reminder pin** (one day, a window of at most 2 hours) wins its window.
+- A **standing pin** (longer, or repeating) is what the lock says while the buddy has nothing: an open question the lock check passed takes its place; each line takes the first 90 minutes of its hours, then the pin is back; the pin's end time sent to the phone is the next line's start, so the phone asks again.
+- A standing pin **older than 48 hours** gives every line all of its hours.
+- **The lock check:** told the names of the person's own projects (folders marked personal or study): naming one, its deadline or its progress reveals nothing. The night passes only a work folder's log lines as private facts.
+- Tests: `tests/unit/buddy/lock-choice.test.ts` (7), the buddy unit files 114/114, the pin/phone/night/pulse integration files 52/52.
+- **Not measured:** the lock check's new words on the lock test set (a paid run: his yes). **Not built (stage two, if the rule feels blunt):** the night and the pulses seeing the pins and marking a line as weightier than a pin; the app showing what the lock shows.
+
