@@ -49,6 +49,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ApiError, KaagaApi } from './api.js';
+import { LIMITS } from './limits.js';
 import { envOf, kaagaHome } from './config.js';
 import { addPart, folderOf, partAt, projectFolder, readParts, readRules, refreshRules, slashKind, workFolderAbove, type ChatPart, type RulesCache } from './folders.js';
 import { briefText, type Brief } from './tools/record.js';
@@ -100,8 +101,14 @@ export interface OpenSession {
     firstPrompt?: string;
     /** The session's own title, when the user gave it one (`session_title`). */
     sessionTitle?: string;
-    /** Set when closing failed (the backend was down): the next sweep sends it. */
+    /** Set when closing failed (the backend was down): the next sweep sends it. The end is never this alone: the
+     *  last stamp wins when it is later (a chat that went on after a failed close kept three days behind a frozen end). */
     endedAt?: string;
+    /** ECOSYSTEM_AUDIT_PLAN rule 2: how many closes failed, and when the last did. */
+    failures?: number;
+    failedAt?: string;
+    /** The server refused the payload (a 4xx): the next close sends the bare row; a refused bare row is given up. */
+    refused?: boolean;
     /** The buddy's notes already shown in this session (each is shown once). */
     notesShown?: string[];
     /** Stage 4: the buddy's open questions in this session's brief (a short reply is read while one is open). */
@@ -135,7 +142,7 @@ type Env = Record<string, string | undefined>;
 const GAP_MAX_MS = 5 * 60_000;
 const STALE_MS = 30 * 60_000;
 const NET_TIMEOUT_MS = 3000;
-/** The most minutes the server takes for one session (backend MINUTES_MAX). */
+/** The most minutes an older server (before `capture: 2`) took for one session; today's backend MINUTES_MAX is 1440. */
 export const SESSION_MINUTES_MAX = 600;
 /** Stage 4: a server that speaks the second protocol takes a whole day. */
 export const SESSION_MINUTES_DAY = 1440;
@@ -309,11 +316,12 @@ function commitsSince(heads: OpenSession['heads']): { branch: string | null; com
     const commits: string[] = [];
     let branch: string | null = null;
     for (const { repo, head } of heads) {
-        branch ??= git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
+        branch ??= git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])?.slice(0, LIMITS.branch) ?? null;
         const log = git(repo, ['log', '--format=%s', '-n', '10', `${head}..HEAD`]);
-        if (log) commits.push(...log.split('\n').filter(Boolean));
+        // Cut to what the server keeps: a subject over its door's limit refused the whole session (11-27..29).
+        if (log) commits.push(...log.split('\n').filter(Boolean).map((s) => s.slice(0, LIMITS.commit)));
     }
-    return { branch, commits: commits.slice(0, 10) };
+    return { branch, commits: commits.slice(0, LIMITS.commitsKept) };
 }
 
 function readJson<T>(file: string): T | null {
@@ -972,8 +980,10 @@ function dropWords(dir: string, sessionId: string): void {
     for (const f of [wordsFile(dir, sessionId), flushFile(dir, sessionId), lockFile(dir, sessionId)]) rmSync(f, { force: true });
 }
 
-function apiFor(config: HookConfig): KaagaApi {
-    return new KaagaApi({ baseUrl: config.url, token: config.token, agentName: 'Claude Code hook', timeoutMs: NET_TIMEOUT_MS, retryDelayMs: 100, runningDelayMs: 300 });
+function apiFor(config: HookConfig, env: Env = process.env): KaagaApi {
+    // The client's own trail (a retry, a 5xx, a timeout) goes to hook.log too: without it only the last words of a
+    // failure were ever seen, and three days of refusals were hard to read.
+    return new KaagaApi({ baseUrl: config.url, token: config.token, agentName: 'Claude Code hook', timeoutMs: NET_TIMEOUT_MS, retryDelayMs: 100, runningDelayMs: 300, log: (m) => log(env, `api: ${m}`) });
 }
 
 /** The rules' fetch: shorter, so a slow server never holds a session's start (the brief comes after it). */
@@ -1043,7 +1053,9 @@ async function close(api: KaagaApi, file: string, endedAt: string, env: Env, now
     }
     // Words left unsent: the session file stays (marked logged once its line is in) so the next start sends them.
     const keep = (logged: boolean) => (wordsLeft ? writeFileSync(file, JSON.stringify({ ...s, endedAt: s.endedAt ?? endedAt, ...(logged ? { logged: true } : {}) })) : rmSync(file, { force: true }));
-    const end = s.endedAt ?? endedAt;
+    // The end is the latest of: the end a failed close kept, the last stamp, the end given now. A chat stamped after a
+    // failed close is not trapped behind the frozen end (three days were, 11-27..29).
+    const end = latest(s.endedAt, lastStamp(s), endedAt);
     // The server takes at most SESSION_MINUTES_MAX (600) a session: a longer one was refused at every start and never
     // logged (two in his hook log on 11-17). It is logged with the most the server takes (ECOSYSTEM_V2_PLAN stage 4).
     const most = config && serverCapture(config, env) >= CAPTURE_V2 ? SESSION_MINUTES_DAY : SESSION_MINUTES_MAX;
@@ -1058,6 +1070,11 @@ async function close(api: KaagaApi, file: string, endedAt: string, env: Env, now
     // EASY_SETUP_PLAN §7: the chat's time split where it changed what it is (one part when it never did).
     const pieces = splitSession(s.stamps, s.startedAt, end, speaksSetup(rules) ? parts : [], rule?.kind ?? 'personal');
     const minMinutes = Number(envOf('KAAGA_HOOKS_MIN_MINUTES', env) ?? 2);
+    // ECOSYSTEM_AUDIT_PLAN rule 2: after the server refused the payload, the next try sends the bare row (no title, no
+    // commits), what the server takes of anything.
+    const failures = s.failures ?? 0;
+    const bare = s.refused === true;
+    let pieceKey = s.key;
     try {
         for (const [i, piece] of pieces.entries()) {
             if (pieces.length > 1 && piece.minutes < minMinutes) continue;
@@ -1069,22 +1086,111 @@ async function close(api: KaagaApi, file: string, endedAt: string, env: Env, now
                 startedAt: pieces.length > 1 ? piece.from : s.startedAt,
                 endedAt: pieces.length > 1 ? piece.to : end,
                 minutes: pieces.length > 1 ? Math.min(most, piece.minutes) : minutes,
-                ...(titleIfNew ? { titleIfNew } : {}),
+                ...(titleIfNew && !bare ? { titleIfNew } : {}),
                 // The commits since the chat's start go with its last part.
-                details: withCommits && last ? { ...(branch ? { branch } : {}), commits } : {},
+                details: withCommits && last && !bare ? { ...(branch ? { branch } : {}), commits } : {},
             };
             const extra = {
                 // PERSONAL_OFFICE_PLAN: the folder's kind, a first guess for a folder the server has never seen.
                 ...(rule?.hint ? { projectKind: rule.hint } : {}),
                 ...(piece.part ? { chatKind: piece.part.kind, kindBy: piece.part.by } : {}),
             };
-            await putSession(api, i === 0 ? s.key : `${s.key}:k${i}`, body, extra);
+            pieceKey = i === 0 ? s.key : `${s.key}:k${i}`;
+            await putSession(api, pieceKey, body, extra);
         }
+        if (failures) log(env, `closed ${s.key} on try ${failures + 1}${bare ? ' (bare: no title or commits)' : ''}`);
         keep(true);
     } catch (err) {
-        writeFileSync(file, JSON.stringify({ ...s, endedAt: end }));
-        log(env, `could not close ${s.key}: ${err instanceof Error ? err.message : String(err)}`);
+        const reason = err instanceof Error ? err.message : String(err);
+        const tries = failures + 1;
+        // A refusal of the payload (a 4xx that is not "too many" or "too slow") never passes by waiting: the next try is
+        // the bare row, and a refused bare row is given up. The server away (a timeout, a 5xx) is tried again at every
+        // start for as long as words are kept (14 days).
+        const refused = isRefusal(err);
+        const tooOld = now.getTime() - Date.parse(end) > HOLD_MS;
+        if ((refused && bare) || tooOld) {
+            // Given up: the session's time is kept here with the server's words; the next start tells the user once.
+            keepFailed(env, { key: s.key, pieceKey, project: s.project, startedAt: s.startedAt, endedAt: end, minutes, status: err instanceof ApiError ? err.status : 0, reason, at: now.toISOString() });
+            if (wordsLeft) writeFileSync(file, JSON.stringify({ ...s, endedAt: end, logged: true }));
+            else rmSync(file, { force: true });
+            log(env, `gave up closing ${s.key} after ${tries} tries: ${reason} (kept in failed/)`);
+            return;
+        }
+        writeFileSync(file, JSON.stringify({ ...s, endedAt: end, failures: tries, failedAt: now.toISOString(), ...(refused ? { refused: true } : {}) }));
+        log(env, `could not close ${s.key} (try ${tries}${refused ? ', refused: the next try sends the bare row' : ''}): ${reason}`);
     }
+}
+
+/** A refusal of what was sent (a 4xx other than "too slow" or "too many"): waiting never makes it pass. */
+const isRefusal = (err: unknown): err is ApiError => err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
+
+/** The later of some ISO times (an undefined one does not count). */
+function latest(...times: Array<string | undefined>): string {
+    let best = '';
+    let bestMs = -Infinity;
+    for (const t of times) {
+        const ms = t ? Date.parse(t) : NaN;
+        if (Number.isFinite(ms) && ms > bestMs) {
+            best = t as string;
+            bestMs = ms;
+        }
+    }
+    return best;
+}
+
+const lastStamp = (s: OpenSession): string | undefined => s.stamps.length ? s.stamps[s.stamps.length - 1] : undefined;
+
+/** A session the server would not take (ECOSYSTEM_AUDIT_PLAN rule 2): kept in ~/.kaaga/failed/, told once at the next start. */
+interface FailedClose {
+    key: string;
+    pieceKey: string;
+    project: string;
+    startedAt: string;
+    endedAt: string;
+    minutes: number;
+    status: number;
+    reason: string;
+    at: string;
+    told?: string;
+}
+const failedDir = (env: Env) => path.join(hooksHome(env), 'failed');
+function keepFailed(env: Env, f: FailedClose): void {
+    try {
+        mkdirSync(failedDir(env), { recursive: true });
+        writeFileSync(path.join(failedDir(env), `${safeName(f.key)}.json`), JSON.stringify(f));
+    } catch (err) {
+        log(env, `failed/: ${err instanceof Error ? err.message : String(err)}`);
+    }
+}
+/** The failed closes not yet told, as lines for the agent to pass on; each is marked told. Nothing older than 14 days. */
+function failedLines(env: Env, now: Date): string[] {
+    const dir = failedDir(env);
+    let names: string[] = [];
+    try {
+        names = readdirSync(dir).filter((n) => n.endsWith('.json'));
+    } catch {
+        return [];
+    }
+    const lines: string[] = [];
+    for (const name of names) {
+        const file = path.join(dir, name);
+        const f = readJson<FailedClose>(file);
+        if (!f) continue;
+        if (now.getTime() - Date.parse(f.at) > HOLD_MS) {
+            rmSync(file, { force: true });
+            continue;
+        }
+        if (f.told) continue;
+        const from = new Date(f.startedAt);
+        const to = new Date(f.endedAt);
+        const when = localDay(from) === localDay(to) ? dayLabel(from) : `${dayLabel(from)} to ${dayLabel(to)}`;
+        lines.push(
+            `Kaaga could not log the user's ${when} chat in "${f.project}" (${f.minutes} min): the server said "${f.reason}"${f.status ? ` (HTTP ${f.status})` : ''}. ` +
+                'Its time is kept on this PC in ~/.kaaga/failed/. Tell them in one line at a natural pause.'
+        );
+        writeFileSync(file, JSON.stringify({ ...f, told: now.toISOString() }));
+    }
+    return lines;
 }
 
 /** PUT a session; an older server that refuses the newer fields (projectKind, chatKind, kindBy) gets it without them. */
@@ -1167,7 +1273,7 @@ export async function runHook(event: string, input: Record<string, unknown>, env
     // A folder the PC's own list doesn't name is never heard: not even the rules are fetched for it.
     if (config.allow.length > 0 && !isAllowed(cwd, config.allow)) return '';
     // The server's folder rules: fetched at a session's start (kept 10 minutes on the PC), read from the PC otherwise.
-    const rules = event === 'start' ? await refreshRules(rulesApiFor(config), config.url, env, now) : rulesOnPc(config, env);
+    const rules = event === 'start' ? await refreshRules(rulesApiFor(config), config.url, env, now, undefined, (t) => log(env, t)) : rulesOnPc(config, env);
     const rule = resolveRule(cwd, config, rules);
     if (!rule || rule.mode === 'off') return '';
 
@@ -1175,7 +1281,7 @@ export async function runHook(event: string, input: Record<string, unknown>, env
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${sessionId}.json`);
     const at = now.toISOString();
-    const api = apiFor(config);
+    const api = apiFor(config, env);
     const sessionTitle = typeof input['session_title'] === 'string' && input['session_title'].trim() ? input['session_title'].trim().slice(0, FIRST_PROMPT_MAX) : undefined;
 
     if (event === 'prompt' || event === 'stop') {
@@ -1263,7 +1369,9 @@ export async function runHook(event: string, input: Record<string, unknown>, env
         markAsked(rule.key, env, now);
         return askText(rule.name);
     }
-    if (!config.brief || !rule.brief) return '';
+    // ECOSYSTEM_AUDIT_PLAN rule 2: a chat the server would not log is told once, here, whatever else the start says.
+    const failed = failedLines(env, now);
+    if (!config.brief || !rule.brief) return failed.join('\n');
     try {
         const brief = await api.get<Brief>('/api/brief', { project: session.project, key: session.key });
         // Stage 4: what the server speaks, and the buddy's open questions (a short reply is read while one is open).
@@ -1285,10 +1393,17 @@ export async function runHook(event: string, input: Record<string, unknown>, env
                 `When you finish a piece of work here, call checkpoint once with that key, project "${session.project}", a short title and the nextStep, so the project's next step stays current. ` +
                 'If you study or practise with them, checkpoint as the kaaga-study skill says, with the same key.',
             briefText(brief),
+            ...failed,
         ].join('\n');
     } catch (err) {
-        log(env, `brief: ${err instanceof Error ? err.message : String(err)}`);
-        return '';
+        const reason = err instanceof Error ? err.message : String(err);
+        log(env, `brief: ${reason}`);
+        // A refusal (a 400, a 403: the token's scopes) will not pass by waiting: the agent hears it, once a day.
+        if (isRefusal(err) && !askedToday('brief-refused', env, now)) {
+            markAsked('brief-refused', env, now);
+            return [`Kaaga's brief could not load for this chat: the server said "${reason}" (HTTP ${err.status}). Tell the user in one line; their time here is still logged.`, ...failed].join('\n');
+        }
+        return failed.join('\n');
     }
 }
 

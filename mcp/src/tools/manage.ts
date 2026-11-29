@@ -12,6 +12,7 @@ import type { DocTree, DocTreeNode, DocUpdated } from '../types.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import { zKindWord } from './folders.js';
+import { LIMITS } from '../limits.js';
 
 interface TrashState {
     id: string;
@@ -335,7 +336,7 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
             title: 'Change settings',
             description: 'Change their daily budget (minutes), busy-until day (null ends it), the morning email (on/off, time HH:mm) or the profile agents read.',
             input: {
-                dailyBudgetMin: z.number().int().min(5).max(600).optional(),
+                dailyBudgetMin: z.number().int().min(5).max(LIMITS.dailyBudgetMin).optional(),
                 busyUntil: zDay.nullable().optional(),
                 nudgeEmailEnabled: z.boolean().optional(),
                 nudgeTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),

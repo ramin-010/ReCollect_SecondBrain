@@ -149,7 +149,7 @@ interface RulesAnswer {
  * answer asks with 0). No answer: the cache as it is. An older server without rules (403, 404): marked unsupported,
  * asked again after the same 10 minutes.
  */
-export async function refreshRules(api: KaagaApi, url: string, env: Env = process.env, now: Date = new Date(), maxAgeMs = RULES_FRESH_MS): Promise<RulesCache | null> {
+export async function refreshRules(api: KaagaApi, url: string, env: Env = process.env, now: Date = new Date(), maxAgeMs = RULES_FRESH_MS, log?: (text: string) => void): Promise<RulesCache | null> {
     const cached = readRules(url, env);
     if (cached && now.getTime() - Date.parse(cached.at) < maxAgeMs) return cached;
     try {
@@ -163,6 +163,9 @@ export async function refreshRules(api: KaagaApi, url: string, env: Env = proces
         writeRules(fresh, env);
         return fresh;
     } catch (err) {
+        // ECOSYSTEM_AUDIT_PLAN rule 2: a failed fetch is written down (it used to pass in silence, and with no cache the
+        // folder fell to "ask": the agent asked about a folder already answered for, and nothing was heard).
+        log?.(`rules: ${err instanceof Error ? err.message : String(err)}${cached ? ' (the cached rules stand)' : ' (no cached rules: the folder asks)'}`);
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
             const old: RulesCache = { url, at: now.toISOString(), unsupported: true, newFolders: 'ask', folders: {} };
             writeRules(old, env);

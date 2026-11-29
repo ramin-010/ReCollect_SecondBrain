@@ -11,6 +11,7 @@ import { CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import { nextUpLine } from './paths.js';
 import { pictureItem, type PictureLine } from './buddy.js';
 import { putWithKind } from './folders.js';
+import { LIMITS } from '../limits.js';
 import type { NextUp, PathStatus } from '../types.js';
 
 type Kind = 'study' | 'practice' | 'build' | 'review';
@@ -96,6 +97,8 @@ interface SessionWrite {
     dayPart?: { day: string; began: string; beganMinutes: number | null } | null;
     /** TOOL_ACCESS_PLAN §13.1: the topic's next step an earlier session set, when this write sent none (older servers: absent). */
     staleStep?: string | null;
+    /** ECOSYSTEM_AUDIT_PLAN rule 1: the fields the server cut to fit (older servers: absent). */
+    cut?: string[];
 }
 
 interface SessionList {
@@ -266,20 +269,20 @@ ${MORE_TOOLS_LINE}`;
                 'Send what is new: a score, weak spots found or cleared, the topic’s status, the next step (a problem they stop before solving: no outcome, and where they got to in nextStep). Minutes are counted.',
             input: {
                 key: z.string().trim().min(1).max(80).describe('The session key get_brief gave.'),
-                title: z.string().trim().min(1).max(200).optional().describe('What was done.'),
+                title: z.string().trim().min(1).max(LIMITS.sessionTitle).optional().describe('What was done.'),
                 kind: z.enum(['study', 'practice', 'build', 'review']).optional().describe('Default study.'),
                 subject: zSubjectName.optional(),
                 topicId: zId('topic').optional().describe('The path topic (get_brief, get_path).'),
                 project: z.string().trim().max(200).optional(),
-                minutes: z.number().int().min(0).max(600).optional(),
+                minutes: z.number().int().min(0).max(LIMITS.sessionMinutes).optional(),
                 score: z.object({ done: z.number().int().min(0), total: z.number().int().min(1).max(100) }).optional().describe('Quiz result.'),
                 outcome: z.enum(['alone', 'hints', 'after_answer']).optional().describe('practice: how the problem was solved.'),
-                problem: z.string().trim().max(200).optional().describe('practice: the problem’s name.'),
-                url: z.string().trim().max(500).optional(),
-                weakSpots: z.array(z.string().trim().min(1).max(160)).max(10).optional().describe('What they got wrong or found shaky.'),
-                cleared: z.array(z.string().trim().min(1).max(160)).max(20).optional().describe('Weak spots they now get right.'),
+                problem: z.string().trim().max(LIMITS.problem).optional().describe('practice: the problem’s name.'),
+                url: z.string().trim().max(LIMITS.url).optional(),
+                weakSpots: z.array(z.string().trim().min(1).max(LIMITS.weakSpot)).max(10).optional().describe('What they got wrong or found shaky.'),
+                cleared: z.array(z.string().trim().min(1).max(LIMITS.weakSpot)).max(20).optional().describe('Weak spots they now get right.'),
                 topicStatus: z.enum(['planned', 'in_progress', 'done', 'skipped']).optional(),
-                nextStep: z.string().trim().max(300).optional().describe('Where to pick up next time; "" when done.'),
+                nextStep: z.string().trim().max(LIMITS.nextStep).optional().describe('Where to pick up next time; "" when done.'),
             },
             annotations: CHANGES,
         },
@@ -310,6 +313,7 @@ ${MORE_TOOLS_LINE}`;
             if (w.staleStep) lines.push(`Its next step still says ${quote(w.staleStep, 120)}: send the new nextStep, or "" when that is done.`);
             // §12.5: a chat that runs into a new day says so, so "was yesterday logged?" has an answer.
             if (w.dayPart) lines.push(`Today (${shortDay(w.dayPart.day)}) counts on its own; this chat began ${shortDay(w.dayPart.began)}, which keeps its ${w.dayPart.beganMinutes ? mins(w.dayPart.beganMinutes) : 'time'}. list_sessions shows each day.`);
+            if (w.cut?.length) lines.push(`Cut to fit: ${w.cut.join(', ')}.`);
             const text = lines.join('\n');
             return w.topicEditId ? withUndo(text, w.topicEditId) : text;
         }

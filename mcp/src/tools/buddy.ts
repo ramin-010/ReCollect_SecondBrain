@@ -10,6 +10,7 @@ import { ToolError } from '../errors.js';
 import { quietly, quote, withUndo } from '../format.js';
 import { clockText, dayLabel, localDay, markLogged, readClock } from '../hook.js';
 import { zId } from '../schemas.js';
+import { LIMITS } from '../limits.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 
 export const MEMORY_KINDS = ['fact', 'preference', 'value', 'aim', 'idea', 'decision', 'pattern', 'state', 'thread', 'win'] as const;
@@ -726,7 +727,7 @@ function registerChatLogWork(server: McpServer, ctx: ToolContext): void {
                 'When the user asks to log the day’s work ("log today’s work", /log-work). First call it without lines: it answers the day’s turn times here and what other chats logged. Then send 3–6 lines (plain past tense; at = the time span, e.g. "10:15–11:40"; on = the id of a line it is news on). A second call replaces this chat’s lines.',
             input: {
                 lines: z
-                    .array(z.object({ kind: z.enum(WORK_LINE_KINDS), text: z.string().trim().min(1).max(160), at: z.string().trim().max(20).optional(), on: z.string().trim().max(40).optional() }))
+                    .array(z.object({ kind: z.enum(WORK_LINE_KINDS), text: z.string().trim().min(1).max(LIMITS.workLine), at: z.string().trim().max(20).optional(), on: z.string().trim().max(40).optional() }))
                     .max(8)
                     .optional(),
                 day: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Default today.'),
