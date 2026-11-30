@@ -156,6 +156,19 @@ describe('the hook when the server refuses or is away (ECOSYSTEM_AUDIT_PLAN)', (
         expect(last['minutes']).toBe(6 + 5 + 8);
     }, 30_000);
 
+    it('time after a logged close that kept the file for its words goes in a part of its own, not lost', async () => {
+        const { env, calls, project } = setup(() => undefined);
+        await chat(env, project, 's1', 0, 6);
+        // What a close leaves when its words could not all be sent: the line logged, the file kept for the words.
+        const file = path.join(home, 'open', 's1.json');
+        writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), logged: true, endedAt: t(8).toISOString() }));
+        for (let m = 40; m <= 50; m += 2) await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'Next part of the work please' }, env, t(m));
+        await runHook('end', { session_id: 's1', cwd: project }, env, t(52));
+        const put = calls.filter((c) => c.method === 'PUT').at(-1)!;
+        expect(put.url).toMatch(/cc_s1%3Ar[0-9a-z]+$/);
+        expect(put.body).toMatchObject({ minutes: 12, startedAt: t(40).toISOString() });
+    }, 60_000);
+
     it('a refused brief (a token without read) is told to the agent once a day; the time is still kept', async () => {
         const { env, project } = setup((c) => (c.url.includes('/api/brief') ? { status: 403, message: 'This token cannot read' } : undefined));
         const first = await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, t(0));

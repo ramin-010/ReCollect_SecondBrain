@@ -1302,6 +1302,9 @@ export async function runHook(event: string, input: Record<string, unknown>, env
         // A folder no longer read in full (its rule changed mid-session, or the chat became work): whatever words wait are held, never sent.
         if (mode !== 'full') holdWords(dir, sessionId, env);
         let s = readJson<OpenSession>(file);
+        // A session whose line is logged already stayed on the PC only for its unsent words; time stamped onto it was
+        // never sent (11-30: an afternoon and a morning of this chat were lost that way). The rest is a part of its own.
+        if (s?.logged) s = { ...newOpenSession(sessionId, cwd, rule, now, true, 0), ...(sessionTitle ? { sessionTitle } : {}) };
         // No open file on a prompt: the session was swept (idle over 30 minutes, then another session
         // started) or began before the hooks were installed. The rest of it is a session of its own.
         if (!s && event === 'prompt') s = newOpenSession(sessionId, cwd, rule, now, true, 0);
