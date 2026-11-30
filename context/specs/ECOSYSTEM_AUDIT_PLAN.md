@@ -135,3 +135,8 @@ No AI spend for the audits themselves (code reading and dev runs; the buddy's ni
 - Tests: `tests/unit/buddy/lock-choice.test.ts` (7), the buddy unit files 114/114, the pin/phone/night/pulse integration files 52/52.
 - **Not measured:** the lock check's new words on the lock test set (a paid run: his yes). **Not built (stage two, if the rule feels blunt):** the night and the pulses seeing the pins and marking a line as weightier than a pin; the app showing what the lock shows.
 
+## 7. Found on 11-30 (the hook, this chat)
+- **Fixed (root `8acff27`, kaaga-setup 0.5.2, not published):** a file kept after a logged close, only for its unsent words (`logged: true`), went on being stamped by the chat; its next close returned early and dropped that time without a line in hook.log (this chat lost its 29 Nov afternoon and 30 Nov morning). A prompt on such a file now opens a fresh part (`cc_<id>:r<time>`). Test in `mcp/test/unit/hook-refusals.test.ts`.
+- **Open (a stage of its own):** a session's minutes are the gaps between its stamps, each capped at 5 minutes; a turn has one stamp at the prompt and one at the reply's end, so an agent working 40 minutes on one message counts 5. The clock files (`~/.kaaga/times`) know which stamp is a prompt and which an end; the fix is to count a prompt-to-end gap in full (the agent working) and cap only end-to-prompt gaps (the person away). Needs the stamp's kind in the open file, both counts tested, and the server's 1440 cap kept.
+- **Seen:** the hotspot makes many hook calls time out at 3 s (brief, words); retries usually pass. Not a fault of the code.
+
