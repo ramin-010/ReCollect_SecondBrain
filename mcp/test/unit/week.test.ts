@@ -34,7 +34,7 @@ describe('week tools', () => {
                 weekStart: '2026-11-16',
                 weekEnd: '2026-11-22',
                 targets: [target({ done: true }), target({ _id: 'wt2', text: '10 graph problems', topic: null, measure: 'practice', progress: { done: 3, total: 10 }, subject: { name: 'DSA' } })],
-                lastWeek: { weekStart: '2026-11-09', targets: { done: 3, total: 4 }, minutes: { study: 240, practice: 90, build: 0, review: 0 }, topicsDone: 2, revisionsDone: 14 },
+                lastWeek: { weekStart: '2026-11-09', targets: { done: 3, total: 4 }, minutes: { study: 240, practice: 90, build: 0, review: 0 }, total: 300, topicsDone: 2, revisionsDone: 14 },
                 review: { due: true, weekStart: '2026-11-16' },
             }),
         });
@@ -42,7 +42,8 @@ describe('week tools', () => {
         expect(out).toContain('Week Mon 16 Nov – Sun 22 Nov: 1/2 done');
         expect(out).toContain('[x] "Finish 7. Message queues" · topic "Message queues" · id wt1');
         expect(out).toContain('[ ] "10 graph problems" · 3/10 practice in DSA · id wt2');
-        expect(out).toContain('3/4 targets, study 4 h, practice 1 h 30 min, 2 topics finished, 14 revisions');
+        // TIME_TRUTH_PLAN stage 5: the week's time counted once, then each kind's own.
+        expect(out).toContain('3/4 targets, 5 h logged (study 4 h, practice 1 h 30 min, some at the same time), 2 topics finished, 14 revisions');
         expect(out).toContain('weekly review for the week of Mon 16 Nov is waiting');
     });
 

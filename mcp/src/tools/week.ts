@@ -28,7 +28,7 @@ interface Week {
     weekStart: string;
     weekEnd: string;
     targets: WeekTarget[];
-    lastWeek: { weekStart: string; targets: { done: number; total: number }; minutes: Record<Kind, number>; topicsDone: number; revisionsDone: number };
+    lastWeek: { weekStart: string; targets: { done: number; total: number }; minutes: Record<Kind, number>; total?: number; topicsDone: number; revisionsDone: number };
     review: { due: boolean; weekStart: string };
 }
 
@@ -59,8 +59,12 @@ export function registerWeekTools(server: McpServer, ctx: ToolContext): void {
             const lines = [`Week ${shortDay(w.weekStart)} – ${shortDay(w.weekEnd)}: ${w.targets.length ? `${w.targets.filter((t) => t.done).length}/${w.targets.length} done` : 'no targets'}`];
             for (const t of w.targets) lines.push(targetLine(t));
             const l = w.lastWeek;
+            // TIME_TRUTH_PLAN stage 5 (#8): the week's time counted once, then each kind's own.
             const kinds = (Object.entries(l.minutes) as [Kind, number][]).filter(([, m]) => m > 0).map(([k, m]) => `${k} ${mins(m)}`).join(', ');
-            lines.push(`Week before ${shortDay(w.review.weekStart)}: ${l.targets.total ? `${l.targets.done}/${l.targets.total} targets` : 'no targets'}${kinds ? `, ${kinds}` : ''}, ${plural(l.topicsDone, 'topic')} finished, ${plural(l.revisionsDone, 'revision')}.`);
+            const added = Object.values(l.minutes).reduce((a, b) => a + b, 0);
+            const total = l.total ?? added;
+            const time = kinds ? `, ${mins(total)} logged (${kinds}${added > total ? ', some at the same time' : ''})` : '';
+            lines.push(`Week before ${shortDay(w.review.weekStart)}: ${l.targets.total ? `${l.targets.done}/${l.targets.total} targets` : 'no targets'}${time}, ${plural(l.topicsDone, 'topic')} finished, ${plural(l.revisionsDone, 'revision')}.`);
             if (w.review.due) lines.push(`Their weekly review for the week of ${shortDay(w.review.weekStart)} is waiting on Home. If they plan it with you, add 3 to 5 targets with add_week_target on their yes.`);
             return lines.join('\n');
         }

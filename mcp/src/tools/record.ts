@@ -102,8 +102,9 @@ interface SessionWrite {
 }
 
 interface SessionList {
-    sessions: SessionJson[];
-    days: Array<{ day: string; minutes: Record<Kind, number>; count: number }>;
+    sessions: Array<SessionJson & { alongside?: number }>;
+    /** `total`: the day's time counted once (TIME_TRUTH_PLAN stage 5); a server before it sends none (the kinds added). */
+    days: Array<{ day: string; minutes: Record<Kind, number>; total?: number; count: number }>;
 }
 
 const mins = (m: number): string => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
@@ -345,12 +346,15 @@ ${MORE_TOOLS_LINE}`;
             if (list.sessions.length === 0) return `No sessions in the last ${plural(days ?? 7, 'day')}.`;
             const lines: string[] = [];
             for (const d of list.days) {
-                const total = Object.values(d.minutes).reduce((a, b) => a + b, 0);
+                // TIME_TRUTH_PLAN stage 5 (#25): the day's time counted once; each kind its own (more in all when they ran at once).
+                const added = Object.values(d.minutes).reduce((a, b) => a + b, 0);
+                const total = d.total ?? added;
                 const kinds = (Object.entries(d.minutes) as [Kind, number][]).filter(([, m]) => m > 0).map(([k, m]) => `${k} ${mins(m)}`).join(', ');
-                lines.push(`${shortDay(d.day)} · ${total ? mins(total) : plural(d.count, 'session')}${kinds ? `: ${kinds}` : ''}`);
+                lines.push(`${shortDay(d.day)} · ${total ? mins(total) : plural(d.count, 'session')}${kinds ? `: ${kinds}${added > total ? ' (some at the same time)' : ''}` : ''}`);
                 for (const s of list.sessions.filter((x) => x.day === d.day)) {
                     const by = s.source === 'user' ? 'by hand' : s.source === 'hook' ? 'hook' : s.agentName ?? 'agent';
-                    lines.push(`- ${quote(s.title, 80)} · ${s.minutes ? `${mins(s.minutes)} ` : ''}${s.kind}${s.topic ? ` · ${s.topic.title}` : s.subject ? ` · ${s.subject.name}` : ''}${s.project ? ` · ${s.project.name}` : ''}${s.score ? ` · quiz ${s.score.done}/${s.score.total}` : ''} · ${by} · id ${s._id}`);
+                    const along = s.alongside ? ` · alongside ${plural(s.alongside, 'other chat')}` : '';
+                    lines.push(`- ${quote(s.title, 80)} · ${s.minutes ? `${mins(s.minutes)} ` : ''}${s.kind}${s.topic ? ` · ${s.topic.title}` : s.subject ? ` · ${s.subject.name}` : ''}${s.project ? ` · ${s.project.name}` : ''}${s.score ? ` · quiz ${s.score.done}/${s.score.total}` : ''}${along} · ${by} · id ${s._id}`);
                 }
             }
             return lines.join('\n');

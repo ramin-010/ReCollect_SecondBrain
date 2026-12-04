@@ -172,6 +172,14 @@ describe('list_sessions', () => {
         expect(h.requests[0]!.query).toEqual({ days: '7' });
         expect(res.text).toBe(['Sat 14 Nov · 2 h 5 min: study 45 min, build 1 h 20 min', '- "Graphs" · 45 min study · by hand · id a', '- "Paths UI" · 1 h 20 min build · second_brain · hook · id b'].join('\n'));
     });
+
+    it('a day of chats in parallel: the day counted once, each chat says how many ran beside it (TIME_TRUTH_PLAN stage 5)', async () => {
+        const row = (id: string, project: string) => ({ _id: id, key: `cc_${id}`, kind: 'build', day: '2026-11-14', minutes: 180, title: project, subject: null, topic: null, project: { _id: project, key: project, name: project }, score: null, outcome: null, nextStep: null, source: 'hook', agentName: null, alongside: 2 });
+        h = await connect({ 'GET /api/sessions': ok({ sessions: [row('a', 'erp'), row('b', 'upfly'), row('c', 'kaaga')], days: [{ day: '2026-11-14', minutes: { study: 0, practice: 0, build: 180, review: 0 }, total: 180, count: 3 }] }) });
+        const res = await h.call('list_sessions', {});
+        expect(res.text.split('\n')[0]).toBe('Sat 14 Nov · 3 h: build 3 h');
+        expect(res.text).toContain('- "erp" · 3 h build · erp · alongside 2 other chats · hook · id a');
+    });
 });
 
 describe('get_brief on the web (MCP_MEMORY_PLAN §4.6)', () => {

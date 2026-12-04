@@ -79,6 +79,8 @@ export interface WorkDay {
         project: string;
         office: boolean;
         minutes: number;
+        /** TIME_TRUTH_PLAN stage 5: part of it ran at the same time as another project's (newer servers). */
+        parallel?: boolean;
         sessions: number;
         commits: string[];
         lines: Array<{
@@ -106,7 +108,7 @@ const mins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m 
 export function workDayText(d: WorkDay): string {
     const day = new Date(`${d.day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
     const parts = d.projects.map((p) => {
-        const head = `${p.project}${p.minutes ? ` · ${mins(p.minutes)}` : ''}${p.sessions > 1 ? ` in ${p.sessions} sessions` : ''}`;
+        const head = `${p.project}${p.minutes ? ` · ${mins(p.minutes)}${p.parallel ? ' (in parallel)' : ''}` : ''}${p.sessions > 1 ? ` in ${p.sessions} sessions` : ''}`;
         const lines = p.lines.map((l) => {
             const word = l.kind === 'stuck' ? 'open' : l.kind;
             const kind = l.kind === 'did' || new RegExp(`^(${word}|stuck)\\b`, 'i').test(l.text.trim()) ? '' : `${word}: `;

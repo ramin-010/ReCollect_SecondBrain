@@ -36,7 +36,7 @@ _Fable 5.2, 2026-12-04, on Ramin's ask: "sometimes my logs are not even captured
 
 **D4. Hooks write files; one worker sends.** The start, prompt, stop and end hooks only append a line or write a small file (no network, except the start's brief). A detached worker (`hook.js sync`) does every send with a 15 s limit, one at a time under a lock: after a reply ends (when its last run is over a minute old), at a prompt (over 5 minutes old), at a start, at an end. It sends each day's row again whenever its time changed (the server replaces, never adds), so the app is at most one reply behind.
 
-**D5. Any hours figure is the time its rows cover, counted once.** `clockMinutes(rows)` = the length of the union of the rows' spans. A row without spans (older rows, typed entries) is one span ending at its `endedAt`, `minutes` long. The day's total, the week's, a project's, a subject's, an area's: each is the union over the rows it covers. Parts are never added to make a total. **His call (§5.1):** when chats overlap, a project's own figure is its own time (three projects 3 h each beside a day total of 3 h, marked "in parallel"), or the overlap is shared out so the parts add up.
+**D5. Any hours figure is the time its rows cover, counted once.** `clockMinutes(rows)` = the length of the union of the rows' spans. A row without spans is one span ending at its `endedAt`, `minutes` long, when that fits inside the row's own life (older hook rows, estimated checkpoints); otherwise (claimed minutes, typed entries) its minutes are added, never placed (amended 12-04 evening, §3 stage 5 Progress). The day's total, the week's, a project's, a subject's, an area's: each is the union over the rows it covers. Parts are never added to make a total. **His call (§5.1):** when chats overlap, a project's own figure is its own time (three projects 3 h each beside a day total of 3 h, marked "in parallel"), or the overlap is shared out so the parts add up.
 
 **D6. Antigravity: time only.** Its hooks give a conversation id, the workspace folder, the start of a turn and its end, and no session end; the worker's live send makes an end unnecessary. No words are captured there in this plan.
 
@@ -295,7 +295,52 @@ export const alongside = (row: RowWithSpans, rows: readonly RowWithSpans[]): num
 
 #### Progress (Opus, 12-04 afternoon)
 - **Built:** 5.1's arithmetic in `backend/src/services/learning/spans.ts` (`rowSpans`, `clockMinutes`, `clockMinutesBy`, `alongside`), `tests/unit/learning/spans.test.ts` 5/5 (three chats over the same three hours: 180 for the day, 180 for each project; an old row and a new one over the same hour: 60).
-- **Not started:** the 27 readers of §4 and the app's screens. Start with #1 (`listSessions`), as 5.2 orders.
+- **Readers built (Opus, 12-04 evening, his "commit and go on with the readers"):**
+  - **#1-3, `listSessions`:**
+    - Each day has `minutes` per kind (each kind's union), a `total` (the day's union), and `progress: { minutes, total }` when it is asked with the progress lens (the `GET /api/sessions` controller passes it).
+    - Each session carries `alongside`.
+    - Home's "Today so far" reads `progress` and says "3 h · build 2 h, study 2 h, in parallel" when kinds overlap. The Sessions sheet's day reads `total`, and a row says "alongside 2 other chats".
+  - **#4, `listProjects`:** `minutes28` per folder by `clockMinutesBy`.
+  - **#5-6, `week.service.ts`:**
+    - A minutes target counts `clockMinutes` of its rows.
+    - `weekSummary` has per-kind unions and `total`.
+    - Home's week line (#7) and `get_week` (#8) read `total`. `get_week` prints "5 h logged (study 4 h, practice 1 h 30 min, some at the same time)".
+  - **#9-12, `pace.ts`:**
+    - `weeklyMinutes` takes rows and gives per-kind unions and `total` per week.
+    - A finished topic's minutes are `clockMinutes`.
+    - `get_standing` prints each week's `total`.
+  - **#13-15, `stand.ts`:**
+    - `StandSession` carries the row's time.
+    - `measures` and `standDays`: kinds, areas, places, the day and the window are each their own union.
+    - A day "with 30 min" is judged by its union.
+    - The verdict: "all of it X" only when no other kind had time; the personal/work split ends "(some of it at the same time)" when it adds up to more.
+  - **#16-19, the app:** no arithmetic. The heat map's tooltip (`dayWords`) ends the places with "· in parallel" when they add up to more than the day.
+  - **#20, `take.ts`:** `time_by_kind` says "(some of it at the same time; the total counts it once)".
+  - **#21, the coach:** the record has per-kind unions and `total`; `check.ts` reads `total`.
+  - **#22, buddy signals:** each day has the list's per-kind unions and `total`; the week's minutes are added from day totals; top projects come from `clockMinutesBy`. Part of day stays a share of rows.
+  - **#23, `chapter.ts`:** month facts have per-kind and per-project unions and `total`; a year adds its months' totals (an older stored month falls back to its kinds added).
+  - **#24, `listWork`:** minutes per project per day by `clockMinutes`.
+  - **#25, `list_sessions`:** prints the day's `total` and "(some at the same time)", and "alongside N other chats" per session.
+  - **#26-27:** follow #5.
+  - **Every source selects `key`, `spans`, `startedAt`, `endedAt`.** Every MCP text falls back to adding the kinds when an older server sends no `total`.
+  - **The rule for a row without spans, widened while building (amends D5, 5.1 and F1).** F1 keyed "typed entry" on "no key". The `mirror` and `personal-work` tests showed agents' keyed rows also claim minutes ("40 min" written in one checkpoint, with start = end = the write). Such rows were stacked at their end and undercounted.
+    - A spanless row is now **placed** as `[endedAt − minutes, endedAt]` only when that span fits inside its own life (it does not begin before `startedAt`, 2 minutes of slack). Its minutes are then elapsed time: a 0.5.x hook row, or a checkpoint the server estimated.
+    - Every other spanless row is **added**: claimed minutes, a typed entry, a row with no end.
+    - So an estimated `s_` checkpoint beside the hook's `cc_` row still counts once, and two claimed rows written at once count both.
+    - Both tests pass **unedited**.
+    - **Left as is (rare):** two long-lived keyed rows checkpointed at the same instant with claimed minutes that fit their lives would still merge.
+  - **5.3's per-project "(in parallel)":** `listWork` marks a project `parallel` when its time and the rest of the day's overlap. The night's `<work_yesterday>`, the brief's work (`inParallel`) and `get_work_log` say "(in parallel)". Where you stand › Building/Work shows a day "3 h · in parallel".
+  - **The Building verdict:** "all of it on X" only when one project had time; projects that overlapped give "on 3 projects, some at the same time" (it said "all of it on notes-tool" for three parallel projects).
+- **Tests:**
+  - New `backend/tests/integration/true-hours.test.ts`. Three chats in three folders over the same 3 hours, plus a second chat in one folder for the last hour, give 180 on: the day's list (with `progress`), `alongside` 3, the heat-map day and its places, Where you stand's week, a minutes target, the brief's week, each folder's `minutes28`, and the work log's folder.
+  - mcp: `get_week` and `list_sessions` texts.
+  - `coach/check.test.ts`: its fixture gains `total`.
+- **Screens 898-906** (`recollect/tests/shots/true-hours.mjs`, the QA account seeded by `backend/scripts/seed-parallel-qa.ts`; `--remove` takes the rows away):
+  - Today so far "3 h build" (three parallel 3 h chats; it was 9 h);
+  - the Sessions sheet "Today 3 h", each row "alongside 2 other chats";
+  - the heat map's tooltip "3 h (notes-tool 3 h, shop-app 3 h, travel-blog 3 h · in parallel)";
+  - dark and light at 1536, dark at 390. The dev backend was restarted to serve it.
+  - **907-911** (`recollect/tests/shots/true-hours-work.mjs`): Where you stand › Building, "Fri 4 Dec · 3 h · in parallel" with each project's own 3 h, dark and light at 1536 and 390; Home's line in light at 390.
 
 ### Stage 6: Antigravity's hooks, time only (mcp, with stage 4's worker)
 

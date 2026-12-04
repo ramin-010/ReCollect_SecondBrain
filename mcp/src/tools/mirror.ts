@@ -19,13 +19,14 @@ interface Pace {
 
 interface Mirror {
     today: string;
-    goals: Array<{ _id: string; title: string; deadline: string; daysLeft: number; milestones: { done: number; total: number }; forecast: { status: string }; paths: Array<Pace & { subject: { name: string } }>; hoursPerWeek: Array<{ weekStart: string; minutes: Record<Kind, number> }> }>;
+    goals: Array<{ _id: string; title: string; deadline: string; daysLeft: number; milestones: { done: number; total: number }; forecast: { status: string }; paths: Array<Pace & { subject: { name: string } }>; hoursPerWeek: Array<{ weekStart: string; minutes: Record<Kind, number>; total?: number }> }>;
     subjects: Array<{ _id: string; name: string; path: Pace | null; quiz: Array<{ day: string; done: number; total: number }>; weakSpots: { open: number; clearedIn30: number }; practice: { alone: number; hints: number; after_answer: number }; minutesPerTopic: number | null }>;
-    weeks: Array<{ weekStart: string; minutes: Record<Kind, number>; targets: { done: number; total: number } }>;
+    weeks: Array<{ weekStart: string; minutes: Record<Kind, number>; total?: number; targets: { done: number; total: number } }>;
 }
 
 const hours = (m: number) => (m < 60 ? `${m} min` : `${Math.round(m / 6) / 10} h`);
-const total = (m: Record<Kind, number>) => Object.values(m).reduce((a, b) => a + b, 0);
+/** A week's time counted once (TIME_TRUTH_PLAN stage 5, #11-12); a server before it sends no `total` (the kinds added). */
+const total = (w: { minutes: Record<Kind, number>; total?: number }) => w.total ?? Object.values(w.minutes).reduce((a, b) => a + b, 0);
 
 function paceLine(p: Pace): string {
     const need = p.requiredPerWeek !== null && p.status !== 'done' ? `, needs ${p.requiredPerWeek}/wk` : '';
@@ -58,8 +59,8 @@ export function registerMirrorTools(server: McpServer, ctx: ToolContext): void {
                 for (const g of goals) {
                     lines.push(`Goal ${quote(g.title, 80)} · due ${g.deadline} (${g.daysLeft} days) · milestones ${g.milestones.done}/${g.milestones.total} · ${g.forecast.status.replace('_', ' ')}`);
                     for (const p of g.paths) lines.push(`  ${p.subject.name}: ${paceLine(p)}`);
-                    const hw = g.hoursPerWeek.map((w) => hours(total(w.minutes))).join(', ');
-                    if (g.hoursPerWeek.some((w) => total(w.minutes) > 0)) lines.push(`  Last ${g.hoursPerWeek.length} weeks in its subjects: ${hw}`);
+                    const hw = g.hoursPerWeek.map((w) => hours(total(w))).join(', ');
+                    if (g.hoursPerWeek.some((w) => total(w) > 0)) lines.push(`  Last ${g.hoursPerWeek.length} weeks in its subjects: ${hw}`);
                 }
             }
             if (!goal) {
@@ -73,7 +74,7 @@ export function registerMirrorTools(server: McpServer, ctx: ToolContext): void {
                     ].filter(Boolean);
                     if (parts.length) lines.push(`${s.name}: ${parts.join(' · ')}`);
                 }
-                if (!subject) lines.push(`Weeks (oldest first): ${m.weeks.map((w) => `${hours(total(w.minutes))}${w.targets.total ? ` (${w.targets.done}/${w.targets.total} targets)` : ''}`).join(', ')}`);
+                if (!subject) lines.push(`Weeks (oldest first): ${m.weeks.map((w) => `${hours(total(w))}${w.targets.total ? ` (${w.targets.done}/${w.targets.total} targets)` : ''}`).join(', ')}`);
             }
             return lines.length ? lines.join('\n') : 'Nothing to show yet: no goals, paths or sessions match.';
         }
