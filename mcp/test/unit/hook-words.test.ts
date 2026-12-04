@@ -108,12 +108,12 @@ describe('the flow with words', () => {
         expect(await runHook('prompt', input({ prompt: 'ok next part of the plan please' }), env, t(35))).toContain("from the user's buddy");
         expect(await runHook('prompt', input({ prompt: 'and the part after that one' }), env, t(36))).toBe('');
 
-        // The end sends what is left and forgets the session's files.
+        // The end sends what is left and forgets the words (the chat's time files stay two days).
         await runHook('end', input(), env, t(40));
         const after = calls.filter((c) => c.url.includes('/api/buddy/words'));
         expect(after).toHaveLength(2);
         expect(after[1]!.body).toMatchObject({ seq: 2, messages: [{ text: 'ok next part of the plan please' }, { text: 'and the part after that one' }] });
-        expect(readdirSync(path.join(home, 'open'))).toEqual([]);
+        expect(readdirSync(path.join(home, 'open')).filter((n) => n.includes('words') || n.includes('flush'))).toEqual([]);
     });
 
     it("the brief's note counts as shown: no prompt repeats it, nor brings back an older one", async () => {

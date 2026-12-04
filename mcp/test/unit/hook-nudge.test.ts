@@ -55,7 +55,7 @@ describe('the pieces', () => {
 });
 
 describe('an office folder', () => {
-    it('stamps each prompt and reply locally, reminds the agent with the time, sends nothing until the end, then only the hours under the project name', async () => {
+    it('stamps each prompt and reply locally, reminds the agent with the time, and sends only the hours under the project name', async () => {
         const { env, calls } = setup(OFFICE);
         expect(await runHook('start', office(), env, at(10, 0))).toBe('');
         const out = await runHook('prompt', office({ prompt: 'fix the GST rounding in invoice_totals for client Acme\nmore' }), env, at(10, 12));
@@ -64,8 +64,8 @@ describe('an office folder', () => {
         await runHook('stop', office(), env, at(10, 19));
         await runHook('prompt', office({ prompt: 'now the tests' }), env, at(10, 25));
         await runHook('stop', office(), env, at(10, 31));
-        // The start's one read of the folder rules aside (EASY_SETUP_PLAN), nothing goes out.
-        expect(calls.filter((c) => !c.url.endsWith('/api/projects/rules'))).toHaveLength(0);
+        // The start's one read of the folder rules aside (EASY_SETUP_PLAN), only the time goes out (TIME_TRUTH_PLAN: while it runs).
+        expect(calls.filter((c) => !c.url.endsWith('/api/projects/rules') && c.method !== 'PUT')).toHaveLength(0);
         expect(readClock('erp', '2026-11-16', env)).toEqual([
             { at: at(10, 12).toISOString(), sid: 'o1', head: 'fix the GST rounding in invoice_totals for client Acme' },
             { at: at(10, 19).toISOString(), sid: 'o1', end: true },
@@ -74,8 +74,12 @@ describe('an office folder', () => {
         ]);
         await runHook('end', office(), env, at(10, 40));
         const sent = calls.filter((c) => !c.url.endsWith('/api/projects/rules'));
-        expect(sent).toHaveLength(1);
-        expect(sent[0]!.body).toMatchObject({ project: 'erp', titleIfNew: 'erp', details: {}, source: 'hook' });
+        expect(sent.length).toBeGreaterThan(0);
+        for (const c of sent) {
+            expect(c.method).toBe('PUT');
+            expect(c.body).toMatchObject({ project: 'erp', titleIfNew: 'erp', source: 'hook' });
+            expect(c.body).not.toHaveProperty('details');
+        }
         // Nothing of what he typed left the PC.
         expect(JSON.stringify(calls)).not.toMatch(/GST|Acme|tests/);
         // A personal folder: stamped too, but no reminder (no nudge flag).

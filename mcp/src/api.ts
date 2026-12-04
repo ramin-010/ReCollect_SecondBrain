@@ -23,6 +23,8 @@ export interface ApiOptions {
     retryDelayMs?: number;
     /** Wait before asking again when the first attempt is still running (ms). */
     runningDelayMs?: number;
+    /** One try only: no retry after a network error or a 5xx (a caller with one long wait, like the hook's brief). */
+    noRetry?: boolean;
     newKey?: () => string;
     log?: Logger;
     debug?: boolean;
@@ -110,6 +112,7 @@ export class KaagaApi {
     private readonly fetchFn: typeof globalThis.fetch;
     private readonly retryDelayMs: number;
     private readonly runningDelayMs: number;
+    private readonly noRetry: boolean;
     private readonly newKey: () => string;
     private readonly log: Logger;
     private readonly debug: boolean;
@@ -122,6 +125,7 @@ export class KaagaApi {
         this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis);
         this.retryDelayMs = options.retryDelayMs ?? 500;
         this.runningDelayMs = options.runningDelayMs ?? 1500;
+        this.noRetry = options.noRetry === true;
         this.newKey = options.newKey ?? randomUUID;
         this.log = options.log ?? silentLogger;
         this.debug = options.debug ?? false;
@@ -180,7 +184,7 @@ export class KaagaApi {
         const body: string | FormData | undefined = init.form ?? (hasBody ? JSON.stringify(init.body) : undefined);
         // One key per write request: the retry below reuses it.
         const key = method === 'GET' ? null : this.newKey();
-        let retried = false;
+        let retried = this.noRetry;
         let waited = false;
 
         for (;;) {

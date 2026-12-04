@@ -1,14 +1,26 @@
-// Claude Code hooks for Kaaga (SYNC_SPINE_SPEC 1.4): coding sessions log themselves, and a
-// session in an allowed folder starts knowing where the user stands. No model has to remember anything.
+// Claude Code hooks for Kaaga (SYNC_SPINE_SPEC 1.4, TIME_TRUTH_PLAN): coding sessions log themselves, and a session in
+// an allowed folder starts knowing where the user stands. No model has to remember anything.
 //
-//   node <mcp>/dist/hook.js start    SessionStart       sweep stale sessions; open this one; print the brief
-//   node <mcp>/dist/hook.js prompt   UserPromptSubmit   one timestamp (active minutes); in a "full" folder his
-//                                                      words go to the session's words file; the buddy's note
-//                                                      is printed once (no network)
-//   node <mcp>/dist/hook.js stop     Stop               one timestamp; the agent's reply's start joins his last
-//                                                      words; when a piece is due, a detached `flush` sends it
-//   node <mcp>/dist/hook.js end      SessionEnd         flush, then close: PUT /api/sessions/by-key/cc_<session>
+//   node <mcp>/dist/hook.js start    SessionStart       a start stamp (not at a compaction); wake the worker; print the
+//                                                       key line and the brief (its own client, one try, 8 s)
+//   node <mcp>/dist/hook.js prompt   UserPromptSubmit   a prompt stamp; in a "full" folder his words go to the session's
+//                                                       words file; the buddy's note is printed once; wake the worker
+//   node <mcp>/dist/hook.js stop     Stop               an end stamp; the agent's reply's start joins his last words;
+//                                                       wake the worker
+//   node <mcp>/dist/hook.js end      SessionEnd         an end stamp, the chat marked ended; wake the worker
+//   node <mcp>/dist/hook.js sync                        the worker (detached): sends every chat's time, one row a chat
+//                                                       a day, while the chat is open; words of quiet chats
 //   node <mcp>/dist/hook.js flush <session>             POST /api/buddy/words, then GET /api/buddy/note
+//   node <mcp>/dist/hook.js rebuild [--dry]             by hand, once: the 14 days before the upgrade from the clock
+//
+// TIME_TRUTH_PLAN stage 4: the hooks never wait on the network for time (only the start waits for its brief). Each
+// stamp is one appended line of ~/.kaaga/open/<session>.time.jsonl; the chat's file <session>.json is written whole
+// (temp then rename); one detached worker at a time (open/.sync.lock) sends each day's stretch of each chat with its
+// spans (./time.ts: a turn counts whole up to 60 minutes, a pause 5) under the key `cc_<session>` and the PC's
+// `localDay`, and sends it again whenever it changed; the server picks the day's row. What it sent is in
+// <session>.sync.json. A refused row goes bare, then to ~/.kaaga/failed/; a server that is away is waited for (14
+// days); a failure is one line in ~/.kaaga/hook.log (cut to its last 2,000 lines past 1 MB), and time unsent for a day
+// is told to the agent once a day. The exit code is always 0.
 //
 // Config: ~/.kaaga/hooks.json { url, token, allow, brief: true }; the token needs only read +
 // sessions:write. `allow` entries are a folder (today's meaning: logged, briefed, words not read) or
@@ -19,33 +31,30 @@
 // its defaults (work: light, no brief, the nudge, no commit subjects; personal and study: full, brief); the knobs above
 // still override, and `brief: false` without a kind still means work. The session tells the server the kind as a first
 // guess for a folder it has never seen (`projectKind`); the app's choice (Settings › Tracking) wins after that.
-// Open sessions: ~/.kaaga/open/<session>.json (+ .words.jsonl, .flush.json). Folders no entry
-// allows, subagents (their input has agent_id) and KAAGA_HOOKS=off do nothing. Never blocks Claude
-// Code: every call has a 3 s limit, every failure is one line in ~/.kaaga/hook.log, and the exit
-// code is always 0. The transcript is never read (its format is internal): his words come from the
-// prompt hook's own input, the reply from the Stop hook's last_assistant_message.
+// Folders no entry allows, subagents (their input has agent_id) and KAAGA_HOOKS=off do nothing. The transcript is never
+// read (its format is internal): his words come from the prompt hook's own input, the reply from the Stop hook's
+// last_assistant_message.
 // Stage 4 (ECOSYSTEM_V2_PLAN §4.11, §4.15): a server that says `capture: 2` (in the brief or in a words
 // answer; kept in ~/.kaaga/server.json) gets every message with its own number in the session, sent
 // at each prompt by a detached flush, the last message already read coming along as context with the end
 // of the agent's reply; it answers how far it has read, so a lost answer loses and doubles nothing. While
-// the person's AI is paused it answers 503 AI_PAUSED and the words wait on the PC; words a failed close
-// left are sent at the next start; nothing older than 14 days is sent. While one of the buddy's questions
-// is open in the session, a reply under 3 words is read too. An older server gets exactly today's pieces.
+// the person's AI is paused it answers 503 AI_PAUSED and the words wait on the PC; nothing older than 14 days is sent.
+// While one of the buddy's questions is open in the session, a reply under 3 words is read too.
 // EASY_SETUP_PLAN (11-23): `npx kaaga-setup` signs the PC in and writes ~/.kaaga/config.json { url, token };
 // with no `allow` list (hooks.json) the folder rules are the server's (./folders.ts): what a folder is and what is
 // logged there, a new folder asking once (the start hook tells the agent to ask, set_folder saves the answer; until
 // then its time waits on the PC and nothing is read). hooks.json's `allow` list stays an override for power users (the
 // server's word still decides a folder it knows; the stricter of the two decides what is read). A chat can say what it
-// is (open/<session>.kind.jsonl: set_chat, or a typed /study, /build, /work; a part saying personal is building): its time is split where it changed,
-// each part sent with what it is and who said so; their own word that a chat in a work folder is theirs reads its
-// words from then on (an agent's guess never reads more).
-// Test knobs: KAAGA_HOOKS_HOME (instead of ~/.kaaga), KAAGA_HOOKS_CONFIG,
-// KAAGA_HOOKS_MIN_MINUTES (default 2), KAAGA_HOOKS_MIN_PROMPTS (default 2),
-// KAAGA_HOOKS_FLUSH=inline (the stop hook flushes in its own process: tests).
+// is (open/<session>.kind.jsonl: set_chat, or a typed /study, /build, /work; a part saying personal is building): its
+// time is split where it changed, each part sent with what it is and who said so; their own word that a chat in a work
+// folder is theirs reads its words from then on (an agent's guess never reads more).
+// Test knobs: KAAGA_HOOKS_HOME (instead of ~/.kaaga), KAAGA_HOOKS_CONFIG, KAAGA_HOOKS_MIN_MINUTES (default 2),
+// KAAGA_HOOKS_FLUSH=inline (a flush in the hook's own process), KAAGA_HOOKS_SYNC=detached (the real hook: the worker in
+// its own process; tests run it inline).
 // KAAGA_REBRAND_PLAN D7 (11-26): each knob may still be given by its older RECOLLECT_* name, and a PC that hasn't run
 // `npx kaaga-setup` since the rename keeps its files in ~/.recollect (./config.js: kaagaHome).
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ApiError, KaagaApi } from './api.js';
@@ -53,6 +62,8 @@ import { LIMITS } from './limits.js';
 import { envOf, kaagaHome } from './config.js';
 import { addPart, folderOf, partAt, projectFolder, readParts, readRules, refreshRules, slashKind, workFolderAbove, type ChatPart, type RulesCache } from './folders.js';
 import { briefText, type Brief } from './tools/record.js';
+import { writeWhole } from './files.js';
+import { countedSpans, dayPieces, fitSpans, type Stamp } from './time.js';
 
 export type FolderMode = 'full' | 'light' | 'off';
 /** PERSONAL_OFFICE_PLAN: what a folder is (its time counts as progress unless it is work). */
@@ -93,8 +104,13 @@ export interface OpenSession {
     cwd: string;
     project: string;
     startedAt: string;
-    stamps: string[];
+    /** 0.5.x kept the stamps here; since 0.6.0 they are lines of `<id>.time.jsonl` (moved there once). */
+    stamps?: string[];
     prompts: number;
+    /** TIME_TRUTH_PLAN stage 4: SessionEnd came (the worker sends the rest; the files stay two days for a resume). */
+    ended?: boolean;
+    /** The first prompt of each local day (its title on that day's row). */
+    dayTitles?: Record<string, string>;
     /** Git repos at the start: the project folder's and its direct child repos, with their HEAD. */
     heads: Array<{ repo: string; head: string }>;
     /** The first real prompt (first line, ≤ 120): the title when there is no commit. */
@@ -142,9 +158,16 @@ type Env = Record<string, string | undefined>;
 const GAP_MAX_MS = 5 * 60_000;
 const STALE_MS = 30 * 60_000;
 const NET_TIMEOUT_MS = 3000;
-/** The most minutes an older server (before `capture: 2`) took for one session; today's backend MINUTES_MAX is 1440. */
-export const SESSION_MINUTES_MAX = 600;
-/** Stage 4: a server that speaks the second protocol takes a whole day. */
+/** TIME_TRUTH_PLAN stage 1: the start brief waits this long, once (Claude Code gives the start hook 15 s). */
+export const BRIEF_TIMEOUT_MS = 8000;
+/** The worker in its own process (TIME_TRUTH_PLAN stage 4): each call may take this long. */
+const SYNC_TIMEOUT_MS = 15_000;
+/** A worker's lock older than this was left by a worker that died: taken over. */
+const SYNC_LOCK_STALE_MS = 5 * 60_000;
+/** The worker runs after a reply when its last run is older than this, at a prompt when older than the other. */
+const SYNC_AFTER_STOP_MS = 60_000;
+const SYNC_AFTER_PROMPT_MS = 5 * 60_000;
+/** The most minutes a row takes (the server's MINUTES_MAX: a whole day). */
 export const SESSION_MINUTES_DAY = 1440;
 /** Words wait on the PC at most this long (a paused AI, a failed close). */
 export const HOLD_MS = 14 * 86_400_000;
@@ -243,13 +266,6 @@ export function activeMinutes(stamps: readonly string[]): number {
     return Math.round(ms / 60_000);
 }
 
-/** Too small to be worth a line: under 2 active minutes, or fewer than 2 prompts. */
-export function worthLogging(session: Pick<OpenSession, 'prompts'>, minutes: number, env: Env = process.env): boolean {
-    const minMinutes = Number(envOf('KAAGA_HOOKS_MIN_MINUTES', env) ?? 2);
-    const minPrompts = Number(envOf('KAAGA_HOOKS_MIN_PROMPTS', env) ?? 2);
-    return minutes >= minMinutes && session.prompts >= minPrompts;
-}
-
 /**
  * The project folder of a working folder: the first folder under the allow root it is in
  * (`D:/code/app/backend` → `D:/code/app` under the root `D:/code/`); the folder
@@ -310,18 +326,6 @@ function reposOf(cwd: string): string[] {
         // An unreadable folder has no repos for us.
     }
     return repos;
-}
-
-function commitsSince(heads: OpenSession['heads']): { branch: string | null; commits: string[] } {
-    const commits: string[] = [];
-    let branch: string | null = null;
-    for (const { repo, head } of heads) {
-        branch ??= git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])?.slice(0, LIMITS.branch) ?? null;
-        const log = git(repo, ['log', '--format=%s', '-n', '10', `${head}..HEAD`]);
-        // Cut to what the server keeps: a subject over its door's limit refused the whole session (11-27..29).
-        if (log) commits.push(...log.split('\n').filter(Boolean).map((s) => s.slice(0, LIMITS.commit)));
-    }
-    return { branch, commits: commits.slice(0, LIMITS.commitsKept) };
 }
 
 function readJson<T>(file: string): T | null {
@@ -437,68 +441,6 @@ const speaksSetup = (rules: RulesCache | null): boolean => !!rules && !rules.uns
 
 /** The rules as a hook may read them: from the PC (a prompt never waits for the network). */
 export const rulesOnPc = (config: Pick<HookConfig, 'url'>, env: Env = process.env): RulesCache | null => readRules(config.url, env);
-
-// ─── A chat split where it changed (EASY_SETUP_PLAN §7) ───────────────
-
-/** One part of a session: from, to, its active minutes, and what it is when someone said so (null: its folder's). */
-export interface SessionPart {
-    from: string;
-    to: string;
-    minutes: number;
-    part: ChatPart | null;
-}
-
-const RANK: Record<ChatPart['by'], number> = { agent: 1, chat: 2 };
-
-/** The next midnight after a moment, on this computer's clock (the user's day). */
-const nextMidnight = (t: number): number => {
-    const d = new Date(t);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-};
-
-/**
- * A session's time split by what the chat was: each change starts a part (one from the chat's start, or before it,
- * says what it was from the beginning); two parts in a row that are the same thing are one (the stronger word kept).
- * Each gap between stamps (at most 5 minutes) counts for the part its end falls in (a gap that ends at the change, the
- * prompt that made it, is the part before).
- */
-export function splitSession(stamps: readonly string[], startedAt: string, end: string, parts: readonly ChatPart[], folderKind: FolderKind): SessionPart[] {
-    const start = Date.parse(startedAt);
-    const marks = parts
-        .map((p) => ({ part: p, t: Math.max(start, Date.parse(p.at)) }))
-        .filter((m) => Number.isFinite(m.t))
-        .sort((a, b) => a.t - b.t);
-    const bounds: Array<{ t: number; part: ChatPart | null }> = [{ t: start, part: null }];
-    for (const m of marks) {
-        const last = bounds[bounds.length - 1]!;
-        const lastKind = last.part?.kind ?? folderKind;
-        if (m.t <= last.t) last.part = m.part;
-        else if (m.part.kind === lastKind) {
-            // The same thing again: one part, the stronger word (their own over the agent's) kept.
-            if (!last.part || RANK[m.part.by] > RANK[last.part.by]) last.part = { ...m.part, at: new Date(last.t).toISOString() };
-        } else bounds.push({ t: m.t, part: m.part });
-    }
-    // A chat that runs past midnight is cut there too (11-26: a day's time belongs to that day, not the day it began).
-    const endT = Date.parse(end);
-    for (let i = 0; i < bounds.length; i++) {
-        const stop = i + 1 < bounds.length ? bounds[i + 1]!.t : endT;
-        const midnight = nextMidnight(bounds[i]!.t);
-        if (midnight < stop) bounds.splice(i + 1, 0, { t: midnight, part: bounds[i]!.part });
-    }
-    const t = [...stamps, end].map((x) => Date.parse(x)).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-    const ms = bounds.map(() => 0);
-    for (let i = 1; i < t.length; i++) {
-        let seg = 0;
-        for (let j = 1; j < bounds.length; j++) if (bounds[j]!.t < t[i]!) seg = j;
-        ms[seg]! += Math.min(t[i]! - t[i - 1]!, GAP_MAX_MS);
-    }
-    return bounds.map((b, i) => ({
-        from: new Date(b.t).toISOString(),
-        to: i + 1 < bounds.length ? new Date(bounds[i + 1]!.t).toISOString() : end,
-        minutes: Math.round(ms[i]! / 60_000),
-        part: b.part,
-    }));
-}
 
 // ─── A new folder asks once ──────────────────────────────────────────
 
@@ -830,8 +772,11 @@ function takeLock(dir: string, sessionId: string): boolean {
  * Send the session's waiting words (POST /api/buddy/words, 50 at most per piece), then fetch the
  * buddy's note for his chats. Moves on only after a 2xx; a failure waits for the next flush.
  */
-export async function flushWords(api: KaagaApi, dir: string, sessionId: string, env: Env, now: Date = new Date()): Promise<void> {
-    if (!(await waitForLock(dir, sessionId, env))) return;
+/** How a flush ended: all sent (or nothing to do), held (the AI is paused), the server away, or another failure. */
+export type FlushResult = 'done' | 'held' | 'away' | 'failed';
+
+export async function flushWords(api: KaagaApi, dir: string, sessionId: string, env: Env, now: Date = new Date()): Promise<FlushResult> {
+    if (!(await waitForLock(dir, sessionId, env))) return 'done';
     try {
         const session = readJson<OpenSession>(path.join(dir, `${sessionId}.json`));
         const state = readJson<FlushState>(flushFile(dir, sessionId)) ?? { sent: 0, seq: 0 };
@@ -845,10 +790,7 @@ export async function flushWords(api: KaagaApi, dir: string, sessionId: string, 
         const office = !!rule && chatOffice(rule, part);
         const chat = part && speaksSetup(rules) ? { kind: part.kind, by: part.by } : undefined;
         const lines = readWords(dir, sessionId);
-        if (config && serverCapture(config, env) >= CAPTURE_V2) {
-            await sendNumbered(api, dir, sessionId, session, config, env, lines, state, office, now, chat);
-            return;
-        }
+        if (config && serverCapture(config, env) >= CAPTURE_V2) return await sendNumbered(api, dir, sessionId, session, config, env, lines, state, office, now, chat);
         let { sent, seq } = state;
         while (sent < lines.length) {
             // The lines of one piece: up to 50 messages (their replies come along).
@@ -874,8 +816,10 @@ export async function flushWords(api: KaagaApi, dir: string, sessionId: string, 
         } catch {
             // No note (204) or no answer: the last note stays.
         }
+        return 'done';
     } catch (err) {
         log(env, `flush ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+        return serverAway(err) ? 'away' : 'failed';
     } finally {
         rmSync(lockFile(dir, sessionId), { force: true });
     }
@@ -909,7 +853,7 @@ async function sendNumbered(
     office: boolean,
     now: Date,
     chat?: { kind: ChatPart['kind']; by: ChatPart['by'] }
-): Promise<void> {
+): Promise<FlushResult> {
     const all = numberedMessages(lines);
     let read = state.read ?? textsIn(lines, state.sent);
     let seq = state.seq;
@@ -941,7 +885,7 @@ async function sendNumbered(
         } catch (err) {
             if (err instanceof ApiError && err.code === 'AI_PAUSED') {
                 log(env, `held ${fresh.length} words of ${sessionId}: the AI is paused`);
-                return;
+                return 'held';
             }
             if (err instanceof ApiError && err.status === 400) noteCapture(config, env, 0);
             throw err;
@@ -951,12 +895,13 @@ async function sendNumbered(
         read = Math.max(read, typeof answer?.read === 'number' ? answer.read : fresh[fresh.length - 1]!.n);
         save();
     }
+    return 'done';
 }
 
 const msgOf = (m: { n: number; at: string; text: string; tail?: string }) => ({ n: m.n, at: m.at, text: m.text, ...(m.tail ? { reply: m.tail } : {}) });
 
 /** Starts a flush that outlives this hook (Claude Code never waits for the network). */
-function startFlush(api: KaagaApi, dir: string, sessionId: string, env: Env, now: Date = new Date()): Promise<void> | void {
+function startFlush(api: KaagaApi, dir: string, sessionId: string, env: Env, now: Date = new Date()): Promise<FlushResult> | void {
     if (envOf('KAAGA_HOOKS_FLUSH', env) === 'inline') return flushWords(api, dir, sessionId, env, now);
     try {
         const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'flush', sessionId], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
@@ -980,10 +925,18 @@ function dropWords(dir: string, sessionId: string): void {
     for (const f of [wordsFile(dir, sessionId), flushFile(dir, sessionId), lockFile(dir, sessionId)]) rmSync(f, { force: true });
 }
 
-function apiFor(config: HookConfig, env: Env = process.env): KaagaApi {
+function apiFor(config: HookConfig, env: Env = process.env, timeoutMs: number = NET_TIMEOUT_MS): KaagaApi {
     // The client's own trail (a retry, a 5xx, a timeout) goes to hook.log too: without it only the last words of a
     // failure were ever seen, and three days of refusals were hard to read.
-    return new KaagaApi({ baseUrl: config.url, token: config.token, agentName: 'Claude Code hook', timeoutMs: NET_TIMEOUT_MS, retryDelayMs: 100, runningDelayMs: 300, log: (m) => log(env, `api: ${m}`) });
+    return new KaagaApi({ baseUrl: config.url, token: config.token, agentName: 'Claude Code hook', timeoutMs, retryDelayMs: 100, runningDelayMs: 300, log: (m) => log(env, `api: ${m}`) });
+}
+
+/**
+ * TIME_TRUTH_PLAN stage 1: the brief's own client: one try, a long wait. The server needed ~4.4 s on production
+ * (12-04) and the hook's 2 × 3 s gave up every time, so the agent started without its brief and without its key.
+ */
+function briefApiFor(config: HookConfig, env: Env = process.env): KaagaApi {
+    return new KaagaApi({ baseUrl: config.url, token: config.token, agentName: 'Claude Code hook', timeoutMs: BRIEF_TIMEOUT_MS, noRetry: true, log: (m) => log(env, `api: ${m}`) });
 }
 
 /** The rules' fetch: shorter, so a slow server never holds a session's start (the brief comes after it). */
@@ -1003,147 +956,640 @@ function holdWords(dir: string, sessionId: string, env: Env): void {
     log(env, `held the waiting words of ${sessionId}: its folder is no longer read in full`);
 }
 
+// ─── TIME_TRUTH_PLAN stage 4: the chat's time on the PC, and the worker that sends it ──────────────
+
+/** One chat's stamps, one appended line each (`<id>.time.jsonl`): two hooks at once can never tear them. */
+const timeFile = (dir: string, sessionId: string) => path.join(dir, `${sessionId}.time.jsonl`);
+/** What the worker has sent of a chat (`<id>.sync.json`): written by the worker only. */
+const syncFile = (dir: string, sessionId: string) => path.join(dir, `${sessionId}.sync.json`);
+/** The worker's own state (`open/.sync-state.json`): when it last ran, when it last sent everything. */
+const syncStateFile = (dir: string) => path.join(dir, '.sync-state.json');
+/** Written on the worker's first run: chats opened by a resume in the 48 hours after it keep a key of their own. */
+const v2SinceFile = (dir: string) => path.join(dir, '.v2-since');
+
+/** A chat file is written whole to a temporary file, then renamed over: a reader never sees half of it. */
+function writeSession(file: string, s: OpenSession): void {
+    writeWhole(file, JSON.stringify(s));
+}
+
+function appendStamp(dir: string, sessionId: string, stamp: Stamp): void {
+    appendFileSync(timeFile(dir, sessionId), `${JSON.stringify(stamp)}\n`);
+}
+
+/** A chat's stamps: its lines (a torn last line is skipped), and those a 0.5.x file still holds (no kind). */
+export function readStamps(dir: string, sessionId: string, s?: Pick<OpenSession, 'stamps'> | null): Stamp[] {
+    const out: Stamp[] = (s?.stamps ?? []).map((at) => ({ at }));
+    let text = '';
+    try {
+        text = readFileSync(timeFile(dir, sessionId), 'utf8');
+    } catch {
+        return out;
+    }
+    for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+            const v = JSON.parse(line) as Stamp;
+            if (typeof v.at === 'string' && Number.isFinite(Date.parse(v.at))) out.push(v.k === 'p' || v.k === 'e' || v.k === 's' ? { at: v.at, k: v.k } : { at: v.at });
+        } catch {
+            // A line cut by a crash: skipped.
+        }
+    }
+    return out;
+}
+
+/** A 0.5.x chat file kept its stamps inside: they move to the chat's lines once (no kind: counted the old way). */
+function moveStamps(dir: string, file: string, s: OpenSession): OpenSession {
+    if (!s.stamps?.length) return s;
+    // Read again just before the write (review F12): a hook may have written the file while the worker waited on the
+    // network. A stamp moved twice is harmless (a gap of 0 counts nothing).
+    const fresh = readJson<OpenSession>(file) ?? s;
+    if (!fresh.stamps?.length) return fresh;
+    appendFileSync(timeFile(dir, fresh.sessionId), fresh.stamps.map((at) => `${JSON.stringify({ at })}\n`).join(''));
+    const { stamps: _gone, ...rest } = fresh;
+    writeSession(file, rest);
+    return rest;
+}
+
+const fileSize = (file: string): number => {
+    try {
+        return statSync(file).size;
+    } catch {
+        return 0;
+    }
+};
+
+const lastStampMs = (stamps: readonly Stamp[]): number => stamps.reduce((m, x) => Math.max(m, Date.parse(x.at)), 0);
+
+/** The commits of one local day since the chat's start (that day's, never the next day's). */
+function commitsOn(heads: OpenSession['heads'], day: string): { branch: string | null; commits: string[] } {
+    const commits: string[] = [];
+    let branch: string | null = null;
+    for (const { repo, head } of heads) {
+        branch ??= git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])?.slice(0, LIMITS.branch) ?? null;
+        const log = git(repo, ['log', '--format=%s', '-n', '10', `--since=${day} 00:00:00`, `--until=${day} 23:59:59`, `${head}..HEAD`]);
+        if (log) commits.push(...log.split('\n').filter(Boolean).map((x) => x.slice(0, LIMITS.commit)));
+    }
+    return { branch, commits: commits.slice(0, LIMITS.commitsKept) };
+}
+
+/** One row the worker sent (or is trying to): a day's stretch of a chat. */
+interface SentRow {
+    key: string;
+    day: string;
+    minutes: number;
+    hash: string;
+    /** Review F11: the hash of its time alone; a past day's row with the same time is skipped before any git call. */
+    time?: string;
+    sentAt?: string;
+    failures?: number;
+    failedAt?: string;
+    /** The server refused the payload: the next try is the bare row. */
+    refused?: boolean;
+    /** Refused bare, or the server away 14 days: kept in failed/, never sent again. */
+    givenUp?: boolean;
+}
+interface SyncRecord {
+    rows: Record<string, SentRow>;
+    /** The sizes of the chat's time and kind files at the last run: unchanged and nothing pending, nothing to do. */
+    seen?: string;
+    /** Review F9: the AI was paused when this quiet chat's words were last tried: tried again after 30 minutes. */
+    wordsHeldAt?: string;
+}
+interface SyncState {
+    lastRunAt?: string;
+    lastOkAt?: string;
+    lastError?: string;
+    /** Minutes not yet on the server at the last run. */
+    waiting?: number;
+    /** Review F11: since when time has been waiting (the agent hears it after 24 hours). */
+    waitingSince?: string;
+    /** Review F9: the server has been away since then (one log line when it goes, one when it is back). */
+    awaySince?: string;
+    awayRuns?: number;
+}
+
+/** One run of the worker: a server found away is not asked again in that run (review F9). */
+interface SyncRun {
+    away: boolean;
+    reason: string;
+    sent: number;
+    /** The words could not reach the server: no more words in this run (time still goes: its own route may answer). */
+    wordsAway?: boolean;
+}
+
+/** No answer, a 5xx, "too slow", "too many": the server is away, not refusing this row. */
+const serverAway = (err: unknown): boolean => !(err instanceof ApiError) || err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429;
+
+/** A server from before stage 3 refuses the new fields: that waits for its deploy, it is not this payload's fault. */
+const olderServer = (err: unknown): boolean => err instanceof ApiError && err.status === 400 && /unrecognized/i.test(err.message) && /spans|localDay|tz/.test(err.message);
+
 /**
- * Close a session: send its last words (a folder still read in full), PUT it (when it is worth a
- * line), then drop its files; keep them if the PUT failed. The folder's rule is read now, so a rule
- * changed mid-session holds: a work folder (`brief: false`) is titled by its project, never his
- * words; `commits: false` sends no branch or commit subjects; a folder no longer allowed sends nothing.
+ * Send one chat's time: every day's stretch whose time, title or commits changed since the last send. Words of a chat
+ * that ended or has been quiet 30 minutes are flushed, held or dropped as before. A chat's files go when everything is
+ * sent, no words wait, and its last stamp is two days past (a chat resumed the next day must still have its stamps).
+ * Answers the minutes not yet on the server.
  */
-async function close(api: KaagaApi, file: string, endedAt: string, env: Env, now: Date = new Date()): Promise<void> {
-    const dir = path.dirname(file);
+async function syncChat(api: KaagaApi, config: HookConfig, dir: string, file: string, env: Env, now: Date, run: SyncRun = { away: false, reason: '', sent: 0 }): Promise<number> {
     const sessionId = path.basename(file, '.json');
-    const opened = readJson<OpenSession>(file);
-    const config = loadHookConfig(env);
-    // The folder's rule now, from the PC (set_folder writes its answer there at once; the app's, at the next start's fetch).
-    const rules = config ? rulesOnPc(config, env) : null;
-    const rule = opened && config ? resolveRule(opened.cwd, config, rules) : null;
+    let s = readJson<OpenSession>(file);
+    const dropAll = () => {
+        for (const f of [file, timeFile(dir, sessionId), syncFile(dir, sessionId)]) rmSync(f, { force: true });
+    };
+    if (!s) {
+        // Review F5 (12-04): a file that cannot be read now (another process renaming over it, a torn write) is left
+        // alone, with its stamps; only one untouched for 14 days goes.
+        let old = false;
+        try {
+            old = now.getTime() - statSync(file).mtimeMs > HOLD_MS;
+        } catch {
+            return 0;
+        }
+        if (old) {
+            dropAll();
+            log(env, `dropped ${sessionId}: its chat file could not be read for 14 days`);
+        }
+        return 0;
+    }
+    const rules = rulesOnPc(config, env);
+    const rule = resolveRule(s.cwd, config, rules);
     const parts = readParts(dir, sessionId);
-    const lastPart = parts[parts.length - 1] ?? null;
+    if (!rule || rule.mode === 'off') {
+        holdWords(dir, sessionId, env);
+        dropAll();
+        return 0;
+    }
+    const stampsNow = readStamps(dir, sessionId, s);
+    const last = lastStampMs(stampsNow) || Date.parse(s.startedAt);
+    const quiet = s.ended === true || now.getTime() - last > STALE_MS;
+
+    const record = readJson<SyncRecord>(syncFile(dir, sessionId)) ?? { rows: {} };
+    let wordsTried = false;
+    const saveRecord = () => {
+        if (wordsTried && existsSync(file)) writeWhole(syncFile(dir, sessionId), JSON.stringify(record));
+    };
+
+    // Words: a chat that ended or went quiet sends what still waits (a folder no longer read in full holds them); never
+    // while the server is away in this run, and 30 minutes after a paused AI held them (review F9: it was asked every
+    // minute, a line each time).
     let wordsLeft = false;
+    const heldAt = Date.parse(record.wordsHeldAt ?? '');
     if (existsSync(wordsFile(dir, sessionId))) {
-        if (!rule || chatMode(rule, lastPart) !== 'full') holdWords(dir, sessionId, env);
-        else {
-            await flushWords(api, dir, sessionId, env, now);
-            const v2 = !!config && serverCapture(config, env) >= CAPTURE_V2;
+        if (chatMode(rule, parts[parts.length - 1] ?? null) !== 'full') holdWords(dir, sessionId, env);
+        else if (quiet && (run.away || run.wordsAway || (Number.isFinite(heldAt) && now.getTime() - heldAt < FLUSH_AGE_MS))) wordsLeft = true;
+        else if (quiet) {
+            const result = await flushWords(api, dir, sessionId, env, now);
+            if (result === 'held') record.wordsHeldAt = now.toISOString();
+            else delete record.wordsHeldAt;
+            wordsTried = true;
+            if (result === 'away') run.wordsAway = true;
+            const v2 = serverCapture(config, env) >= CAPTURE_V2;
             if (!leftover(readWords(dir, sessionId), readJson<FlushState>(flushFile(dir, sessionId)), v2)) dropWords(dir, sessionId);
-            else if (now.getTime() - Date.parse(opened?.endedAt ?? endedAt) > HOLD_MS) {
-                // Waited 14 days (a server that never answered): dropped, one line in the log.
+            else if (now.getTime() - last > HOLD_MS) {
                 dropWords(dir, sessionId);
                 log(env, `dropped the words of ${sessionId}: unsent for 14 days`);
             } else wordsLeft = true;
-        }
+        } else wordsLeft = true;
     }
-    const s = readJson<OpenSession>(file);
-    if (!s || (opened && (!rule || rule.mode === 'off'))) {
-        rmSync(file, { force: true });
-        return;
-    }
-    // A new folder still without an answer: the session waits here (nothing sent), at most 14 days.
-    if (rule?.ask) {
-        if (now.getTime() - Date.parse(s.endedAt ?? endedAt) > HOLD_MS) {
-            rmSync(file, { force: true });
+    // A new folder still without an answer: the time waits here (nothing sent), at most 14 days.
+    if (rule.ask) {
+        if (now.getTime() - last > HOLD_MS) {
+            dropAll();
             log(env, `dropped ${s.key}: its folder "${rule.name}" was never answered for in 14 days`);
-        } else writeFileSync(file, JSON.stringify({ ...s, endedAt: s.endedAt ?? endedAt, pending: true }));
-        return;
+        } else saveRecord();
+        return 0;
     }
-    // Logged already (a close whose words could not all be sent): only the words wait, for the next start.
+    // A 0.5.x file kept only for its unsent words (its time was logged by the old close): only the words.
     if (s.logged) {
-        if (!wordsLeft) rmSync(file, { force: true });
-        return;
+        if (!wordsLeft && quiet) dropAll();
+        else saveRecord();
+        return 0;
     }
-    // Words left unsent: the session file stays (marked logged once its line is in) so the next start sends them.
-    const keep = (logged: boolean) => (wordsLeft ? writeFileSync(file, JSON.stringify({ ...s, endedAt: s.endedAt ?? endedAt, ...(logged ? { logged: true } : {}) })) : rmSync(file, { force: true }));
-    // The end is the latest of: the end a failed close kept, the last stamp, the end given now. A chat stamped after a
-    // failed close is not trapped behind the frozen end (three days were, 11-27..29).
-    const end = latest(s.endedAt, lastStamp(s), endedAt);
-    // The server takes at most SESSION_MINUTES_MAX (600) a session: a longer one was refused at every start and never
-    // logged (two in his hook log on 11-17). It is logged with the most the server takes (ECOSYSTEM_V2_PLAN stage 4).
-    const most = config && serverCapture(config, env) >= CAPTURE_V2 ? SESSION_MINUTES_DAY : SESSION_MINUTES_MAX;
-    const minutes = Math.min(most, activeMinutes([...s.stamps, end]));
-    if (!worthLogging(s, minutes, env)) {
-        keep(true);
-        return;
+    s = moveStamps(dir, file, s);
+    const stamps = readStamps(dir, sessionId);
+
+    const twoDaysPast = localDay(new Date(last)) <= localDay(new Date(now.getTime() - 2 * 86_400_000));
+    // Nothing new since the last run and nothing waiting: no git, no network (the worker runs every minute while they work).
+    const seen = `${fileSize(timeFile(dir, sessionId))}:${fileSize(path.join(dir, `${sessionId}.kind.jsonl`))}:${rule.kind}:${rule.office}`;
+    if (record.seen === seen && !Object.values(record.rows).some((r) => !r.givenUp && !r.sentAt)) {
+        if (!wordsLeft && twoDaysPast) dropAll();
+        else saveRecord();
+        return 0;
     }
-    const withCommits = rule?.commits !== false;
-    const { branch, commits } = withCommits ? commitsSince(s.heads) : { branch: null, commits: [] as string[] };
-    const titleIfNew = rule && (rule.office || !rule.brief) ? (rule.name || s.project) : (s.sessionTitle ?? s.firstPrompt);
-    // EASY_SETUP_PLAN §7: the chat's time split where it changed what it is (one part when it never did).
-    const pieces = splitSession(s.stamps, s.startedAt, end, speaksSetup(rules) ? parts : [], rule?.kind ?? 'personal');
     const minMinutes = Number(envOf('KAAGA_HOOKS_MIN_MINUTES', env) ?? 2);
-    // ECOSYSTEM_AUDIT_PLAN rule 2: after the server refused the payload, the next try sends the bare row (no title, no
-    // commits), what the server takes of anything.
-    const failures = s.failures ?? 0;
-    const bare = s.refused === true;
-    let pieceKey = s.key;
-    try {
-        for (const [i, piece] of pieces.entries()) {
-            if (pieces.length > 1 && piece.minutes < minMinutes) continue;
-            const last = i === pieces.length - 1;
-            const body = {
-                kindIfNew: 'build',
-                source: 'hook',
-                project: s.project,
-                startedAt: pieces.length > 1 ? piece.from : s.startedAt,
-                endedAt: pieces.length > 1 ? piece.to : end,
-                minutes: pieces.length > 1 ? Math.min(most, piece.minutes) : minutes,
-                ...(titleIfNew && !bare ? { titleIfNew } : {}),
-                // The commits since the chat's start go with its last part.
-                details: withCommits && last && !bare ? { ...(branch ? { branch } : {}), commits } : {},
-            };
-            const extra = {
-                // PERSONAL_OFFICE_PLAN: the folder's kind, a first guess for a folder the server has never seen.
-                ...(rule?.hint ? { projectKind: rule.hint } : {}),
-                ...(piece.part ? { chatKind: piece.part.kind, kindBy: piece.part.by } : {}),
-            };
-            pieceKey = i === 0 ? s.key : `${s.key}:k${i}`;
-            await putSession(api, pieceKey, body, extra);
+    // Review F6 (12-04): a chat with no prompt (a window opened and closed) is no work. Stamps without a kind (0.5.x)
+    // came from prompts and replies.
+    const prompted = stamps.some((x) => x.k === 'p' || !x.k);
+    const pieces = prompted ? dayPieces(countedSpans(stamps), speaksSetup(rules) ? parts : [], rule.kind ?? 'personal', s.startedAt, minMinutes) : [];
+    const withCommits = rule.commits !== false;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const today = localDay(now);
+    let waiting = 0;
+    const current = new Set<string>();
+    const giveUp = (id: string, row: SentRow, piece: { day: string; from: string; to: string; minutes: number }, status: number, reason: string, tries: number) => {
+        keepFailed(env, { key: row.key, pieceKey: row.key, day: piece.day, project: s!.project, startedAt: piece.from, endedAt: piece.to, minutes: piece.minutes, status, reason, at: now.toISOString() });
+        record.rows[id] = { ...row, failures: tries, failedAt: now.toISOString(), givenUp: true };
+        log(env, `gave up sending ${row.key} (${piece.day}) after ${tries} tries: ${reason} (kept in failed/)`);
+    };
+
+    for (const piece of pieces) {
+        const key = piece.n === 0 ? s.key : `${s.key}:s${piece.n}`;
+        const id = `${key}|${piece.day}`;
+        current.add(id);
+        const row: SentRow = record.rows[id] ?? { key, day: piece.day, minutes: 0, hash: '' };
+        if (row.givenUp) continue;
+        const bare = row.refused === true;
+        const minutes = Math.min(SESSION_MINUTES_DAY, piece.minutes);
+        const extra = {
+            ...(rule.hint ? { projectKind: rule.hint } : {}),
+            ...(piece.part ? { chatKind: piece.part.kind, kindBy: piece.part.by } : {}),
+        };
+        // Review F11: a past day's row whose time is what was sent needs no git and no send.
+        const time = JSON.stringify([minutes, piece.to, piece.spans.length, extra, bare]);
+        if (row.sentAt && row.time === time && piece.day < today) continue;
+        const tooOld = now.getTime() - Date.parse(piece.to) > HOLD_MS;
+        // Review F9: the server found away in this run is not asked again in it: the time waits, nothing is counted.
+        if (run.away) {
+            if (tooOld) giveUp(id, row, piece, 0, run.reason, (row.failures ?? 0) + 1);
+            else waiting += piece.minutes;
+            continue;
         }
-        if (failures) log(env, `closed ${s.key} on try ${failures + 1}${bare ? ' (bare: no title or commits)' : ''}`);
-        keep(true);
-    } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        const tries = failures + 1;
-        // A refusal of the payload (a 4xx that is not "too many" or "too slow") never passes by waiting: the next try is
-        // the bare row, and a refused bare row is given up. The server away (a timeout, a 5xx) is tried again at every
-        // start for as long as words are kept (14 days).
-        const refused = isRefusal(err);
-        const tooOld = now.getTime() - Date.parse(end) > HOLD_MS;
-        if ((refused && bare) || tooOld) {
-            // Given up: the session's time is kept here with the server's words; the next start tells the user once.
-            keepFailed(env, { key: s.key, pieceKey, project: s.project, startedAt: s.startedAt, endedAt: end, minutes, status: err instanceof ApiError ? err.status : 0, reason, at: now.toISOString() });
-            if (wordsLeft) writeFileSync(file, JSON.stringify({ ...s, endedAt: end, logged: true }));
-            else rmSync(file, { force: true });
-            log(env, `gave up closing ${s.key} after ${tries} tries: ${reason} (kept in failed/)`);
-            return;
+        const titleIfNew = rule.office || !rule.brief ? rule.name || s.project : (s.dayTitles?.[piece.day] ?? s.sessionTitle ?? s.firstPrompt);
+        const { branch, commits } = withCommits ? commitsOn(s.heads, piece.day) : { branch: null, commits: [] as string[] };
+        const body: Record<string, unknown> = {
+            kindIfNew: 'build',
+            source: 'hook',
+            project: s.project,
+            localDay: piece.day,
+            tz,
+            startedAt: piece.from,
+            endedAt: piece.to,
+            minutes,
+            spans: bare ? [] : fitSpans(piece.spans),
+            ...(titleIfNew && !bare ? { titleIfNew } : {}),
+            ...(withCommits && !bare && (branch || commits.length) ? { details: { ...(branch ? { branch } : {}), commits } } : {}),
+        };
+        const hash = JSON.stringify([minutes, piece.to, piece.spans.length, titleIfNew ?? null, commits, extra, bare]);
+        if (row.hash === hash && row.sentAt) {
+            record.rows[id] = { ...row, time };
+            continue;
         }
-        writeFileSync(file, JSON.stringify({ ...s, endedAt: end, failures: tries, failedAt: now.toISOString(), ...(refused ? { refused: true } : {}) }));
-        log(env, `could not close ${s.key} (try ${tries}${refused ? ', refused: the next try sends the bare row' : ''}): ${reason}`);
+        try {
+            await putSession(api, key, body, extra);
+            run.sent++;
+            record.rows[id] = { key, day: piece.day, minutes: piece.minutes, hash, time, sentAt: now.toISOString(), ...(bare ? { refused: true } : {}) };
+            if (row.failures) log(env, `sent ${key} (${piece.day}) on try ${row.failures + 1}${bare ? ' (bare: no title, commits or spans)' : ''}`);
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            const away = serverAway(err);
+            if (away) {
+                run.away = true;
+                run.reason = reason;
+            }
+            const tries = (row.failures ?? 0) + (away ? 0 : 1);
+            const refused = isRefusal(err) && !olderServer(err);
+            if ((refused && bare) || tooOld) giveUp(id, { ...row, key, day: piece.day }, piece, err instanceof ApiError ? err.status : 0, reason, Math.max(1, tries));
+            else {
+                record.rows[id] = { ...row, key, day: piece.day, ...(away ? {} : { failures: tries, failedAt: now.toISOString() }), ...(refused ? { refused: true } : {}) };
+                waiting += piece.minutes;
+                // A server that is away is told once by the run (runSync), not once a row.
+                if (!away) log(env, `could not send ${key} (${piece.day}, try ${tries}${refused ? ', refused: the next try sends the bare row' : olderServer(err) ? ', the server is older than this hook' : ''}): ${reason}`);
+            }
+        }
     }
+    // A row sent before that no stretch makes any more (the chat was marked something else from its start): taken back.
+    // One that was never sent is only forgotten (review F11: it kept the chat from ever being skipped).
+    for (const [id, row] of Object.entries(record.rows)) {
+        if (current.has(id) || row.givenUp) continue;
+        if (!row.sentAt) {
+            delete record.rows[id];
+            continue;
+        }
+        if (run.away) {
+            waiting += Math.max(1, row.minutes);
+            continue;
+        }
+        try {
+            await api.put(`/api/sessions/by-key/${encodeURIComponent(row.key)}`, { source: 'hook', retire: true, localDay: row.day });
+            run.sent++;
+            delete record.rows[id];
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            waiting += Math.max(1, row.minutes);
+            if (serverAway(err)) {
+                run.away = true;
+                run.reason = reason;
+            } else log(env, `could not take back ${row.key} (${row.day}): ${reason}`);
+        }
+    }
+    if (waiting) delete record.seen;
+    else record.seen = seen;
+    writeWhole(syncFile(dir, sessionId), JSON.stringify(record));
+    if (!waiting && !wordsLeft && twoDaysPast) dropAll();
+    return waiting;
+}
+
+/** Written once the last 14 days were rebuilt from the clock (TIME_TRUTH_PLAN 4.9). */
+const rebuiltFile = (dir: string) => path.join(dir, '.v2-rebuilt');
+const REBUILD_DAYS = 14;
+
+/**
+ * TIME_TRUTH_PLAN 4.9 (his yes, 12-04), once, and only when run by hand (`hook.js rebuild`, after `hook.js rebuild
+ * --dry` was read): the 14 days before this PC's upgrade rebuilt from its clock files by the new rules (whole turns,
+ * spans), one row a chat a day under `cc_<sid>` with that day. Review F8 (12-04), the rules:
+ * 1. only clock lines from before the upgrade (`open/.v2-since`; none yet: now);
+ * 2. a chat with a file in `open/` keeps its part from that file's start to the worker; only its lines before that
+ *    are rebuilt, and the rows of its open key are never taken back;
+ * 3. a chat's lines are read over all the days at once, so a turn across midnight is whole;
+ * 4. a day's row that has spans already (0.6.0 timed it) or that the user corrected is left as it is ("kept");
+ * 5. only the chat's own rows: its key, or its key followed by ':';
+ * 6. with this PC's own folder list (hooks.json `allow`), a folder the server never decided is rebuilt too (it logged);
+ * 7. an error stops the run with what it reached; nothing is marked, so it can be run again (rows already rebuilt have
+ *    spans and are kept by 4).
+ * The chat's other rows on a day it rebuilt, without spans (the old `:r`, `:k` parts, whoever wrote them first), are
+ * taken back (the server deletes a row only the hook wrote, and zeroes the time of any other). Answers what it did, or
+ * with `dry` what it would do; a dry run changes nothing.
+ */
+export async function rebuildOnce(api: KaagaApi, config: HookConfig, env: Env, now: Date, dry: boolean): Promise<string[]> {
+    const dir = path.join(hooksHome(env), 'open');
+    mkdirSync(dir, { recursive: true });
+    if (existsSync(rebuiltFile(dir))) return [`already rebuilt on ${readFileSync(rebuiltFile(dir), 'utf8').trim()}`];
+    const rules = rulesOnPc(config, env);
+    const serverRules = rules && !rules.unsupported ? rules : null;
+    // The clock's folder names are made safe for a file name; the server's keys may hold spaces: matched back here.
+    const keyOfDir = new Map<string, string>();
+    for (const k of Object.keys(serverRules?.folders ?? {})) keyOfDir.set(safeName(k), k);
+    // 1. Before the upgrade.
+    let upgrade = now.getTime();
+    try {
+        const v = Date.parse(readFileSync(v2SinceFile(dir), 'utf8').trim());
+        if (Number.isFinite(v)) upgrade = Math.min(v, upgrade);
+    } catch {
+        // No worker run yet: everything so far is from before.
+    }
+    // 2. Chats open on this PC: from their file's start they are the worker's (an unreadable file: the whole chat).
+    const open = new Map<string, { from: number; key: string | null }>();
+    for (const n of readdirSync(dir).filter((x) => x.endsWith('.json') && !x.includes('.flush') && !x.includes('.sync') && !x.startsWith('.'))) {
+        const sid = n.replace(/\.json$/, '');
+        const f = readJson<OpenSession>(path.join(dir, n));
+        const from = f ? Date.parse(f.startedAt) : NaN;
+        open.set(sid, { from: Number.isFinite(from) ? from : -Infinity, key: f?.key ?? null });
+    }
+    const timesDir = path.join(hooksHome(env), 'times');
+    let projects: string[] = [];
+    try {
+        projects = readdirSync(timesDir);
+    } catch {
+        projects = [];
+    }
+    const fromDay = localDay(new Date(upgrade - REBUILD_DAYS * 86_400_000));
+    const readFrom = localDay(new Date(upgrade - (REBUILD_DAYS + 1) * 86_400_000));
+    const lastDay = localDay(new Date(upgrade));
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const minMinutes = Number(envOf('KAAGA_HOOKS_MIN_MINUTES', env) ?? 2);
+    const out: string[] = [];
+    let rows = 0;
+    let retired = 0;
+    let kept = 0;
+    const days = new Set<string>();
+    let reached = 'the start';
+    try {
+        for (const dirName of projects) {
+            const project = keyOfDir.get(dirName) ?? dirName;
+            const folder = serverRules?.folders[project];
+            if (folder?.tracking === 'off') continue;
+            // A folder nobody answered for never logged anything: it still does not (6: unless this PC's own list names it).
+            if (!folder?.decided && serverRules && serverRules.newFolders === 'ask' && config.allow.length === 0) continue;
+            const kind = folder?.decided ? folder.kind : 'personal';
+            const office = kind === 'work';
+            let files: string[] = [];
+            try {
+                files = readdirSync(path.join(timesDir, dirName)).filter((n) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n));
+            } catch {
+                continue;
+            }
+            // 3. Every chat's lines over all the days at once.
+            const bySid = new Map<string, ClockLine[]>();
+            for (const name of files.sort()) {
+                const day = name.slice(0, 10);
+                if (day < readFrom || day > lastDay) continue;
+                for (const l of readClock(dirName, day, env)) {
+                    const t = Date.parse(l.at);
+                    if (!(t < upgrade)) continue;
+                    const o = open.get(l.sid);
+                    if (o && !(t < o.from)) continue;
+                    bySid.set(l.sid, [...(bySid.get(l.sid) ?? []), l]);
+                }
+            }
+            for (const [sid, lines] of bySid) {
+                const stamps: Stamp[] = lines.map((l) => ({ at: l.at, k: l.end ? 'e' : 'p' }));
+                const startedAt = lines.reduce((m, l) => (l.at < m ? l.at : m), lines[0]!.at);
+                const pieces = dayPieces(countedSpans(stamps), readParts(dir, sid), kind, startedAt, minMinutes).filter((p) => p.day >= fromDay && p.day <= lastDay);
+                if (!pieces.length) continue;
+                const key = `cc_${sid}`;
+                reached = `${pieces[0]!.day} ${key}`;
+                // 5. The chat's own rows only (the server matches a prefix).
+                const old = (await api.get<Array<{ key: string; day: string; source: string; spans: boolean; project?: string | null }>>('/api/sessions/keys', { prefix: key })).filter(
+                    (r) => r.key === key || r.key.startsWith(`${key}:`)
+                );
+                // The chat's own row names its project as the server keeps it.
+                const rowProject = old.find((r) => r.project)?.project ?? project;
+                const head = lines.find((l) => l.head)?.head;
+                const openKey = open.get(sid)?.key ?? null;
+                const targets = new Set<string>();
+                const rebuiltDays = new Set<string>();
+                for (const piece of pieces) {
+                    const k = piece.n === 0 ? key : `${key}:s${piece.n}`;
+                    const dk = `${k}:d${piece.day.replace(/-/g, '')}`;
+                    targets.add(`${k}|${piece.day}`).add(`${dk}|${piece.day}`);
+                    reached = `${piece.day} ${k}`;
+                    // 4. Timed already: left as it is.
+                    if (old.some((r) => r.day === piece.day && (r.key === k || r.key === dk) && r.spans)) {
+                        kept++;
+                        out.push(`${piece.day} ${rowProject}: ${k} kept (already timed)`);
+                        continue;
+                    }
+                    rows++;
+                    rebuiltDays.add(piece.day);
+                    days.add(piece.day);
+                    out.push(`${piece.day} ${rowProject}: ${k} ${piece.minutes} min${piece.part ? ` (${piece.part.kind})` : ''}`);
+                    if (dry) continue;
+                    // 6. A folder only this PC's list names: no prompt words for a title (its kind is not known here).
+                    const titleIfNew = office ? (folder?.name ?? rowProject) : folder?.decided || config.allow.length === 0 ? head : undefined;
+                    await putSession(
+                        api,
+                        k,
+                        {
+                            kindIfNew: 'build',
+                            source: 'hook',
+                            project: rowProject,
+                            localDay: piece.day,
+                            tz,
+                            startedAt: piece.from,
+                            endedAt: piece.to,
+                            minutes: Math.min(SESSION_MINUTES_DAY, piece.minutes),
+                            spans: fitSpans(piece.spans),
+                            ...(titleIfNew ? { titleIfNew } : {}),
+                        },
+                        piece.part ? { chatKind: piece.part.kind, kindBy: piece.part.by } : {}
+                    );
+                }
+                // The chat's other rows on a day it rebuilt, without spans, hold the same time: taken back (2: never the
+                // rows of the key its open file still writes).
+                for (const r of old) {
+                    if (!rebuiltDays.has(r.day) || r.spans || targets.has(`${r.key}|${r.day}`)) continue;
+                    if (openKey && (r.key === openKey || r.key === `${openKey}:d${r.day.replace(/-/g, '')}`)) continue;
+                    retired++;
+                    out.push(`${r.day} ${rowProject}: take back ${r.key} (written by ${r.source})`);
+                    reached = `${r.day} ${r.key}`;
+                    if (!dry) await api.put(`/api/sessions/by-key/${encodeURIComponent(r.key)}`, { source: 'hook', retire: true, localDay: r.day });
+                }
+            }
+        }
+    } catch (err) {
+        // 7. Stopped: what was done stays (rows rebuilt now have spans and are kept the next time).
+        throw new Error(`stopped at ${reached}: ${err instanceof Error ? err.message : String(err)}; nothing is marked, run it again`);
+    }
+    const summary = `${dry ? 'would rebuild' : 'rebuilt'} the ${REBUILD_DAYS} days before this PC's upgrade from its clock: ${rows} rows on ${days.size} days, ${retired} old rows taken back, ${kept} kept (already timed)`;
+    if (!dry) {
+        writeFileSync(rebuiltFile(dir), now.toISOString());
+        log(env, summary);
+    }
+    return [...out, summary];
+}
+
+/** The hook's log stays under 1 MB: past it, its last 2,000 lines are kept. */
+function capLog(env: Env): void {
+    const file = path.join(hooksHome(env), 'hook.log');
+    try {
+        if (statSync(file).size <= 1_000_000) return;
+        const lines = readFileSync(file, 'utf8').split('\n');
+        writeFileSync(file, lines.slice(-2001).join('\n'));
+    } catch {
+        // No log yet.
+    }
+}
+
+/**
+ * TIME_TRUTH_PLAN stage 4: send every chat's time, one worker at a time on this PC (a lock older than 5 minutes was
+ * left by a worker that died and is taken over). Answers false when another worker holds the lock.
+ */
+export async function runSync(api: KaagaApi, config: HookConfig, env: Env, now: Date = new Date()): Promise<boolean> {
+    const dir = path.join(hooksHome(env), 'open');
+    mkdirSync(dir, { recursive: true });
+    const lock = path.join(dir, '.sync.lock');
+    try {
+        closeSync(openSync(lock, 'wx'));
+    } catch {
+        try {
+            if (Date.now() - statSync(lock).mtimeMs <= SYNC_LOCK_STALE_MS) return false;
+            writeFileSync(lock, '');
+        } catch {
+            return false;
+        }
+    }
+    try {
+        const state = readJson<SyncState>(syncStateFile(dir)) ?? {};
+        writeWhole(syncStateFile(dir), JSON.stringify({ ...state, lastRunAt: now.toISOString() }));
+        if (!existsSync(v2SinceFile(dir))) writeFileSync(v2SinceFile(dir), now.toISOString());
+        let waiting = 0;
+        let error: string | undefined;
+        const run: SyncRun = { away: false, reason: '', sent: 0 };
+        const names = readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.flush.json') && !n.endsWith('.sync.json') && !n.startsWith('.'));
+        for (const name of names) {
+            try {
+                waiting += await syncChat(api, config, dir, path.join(dir, name), env, now, run);
+            } catch (err) {
+                error = err instanceof Error ? err.message : String(err);
+                log(env, `sync ${name}: ${error}`);
+            }
+            // Review F9: the lock says this worker is alive (a lock untouched for 5 minutes is taken over).
+            try {
+                utimesSync(lock, new Date(), new Date());
+            } catch {
+                // Gone: nothing to keep fresh.
+            }
+        }
+        const after = readJson<SyncState>(syncStateFile(dir)) ?? {};
+        const next: SyncState = { ...after, lastRunAt: now.toISOString(), waiting };
+        if (waiting === 0 && !error) {
+            next.lastOkAt = now.toISOString();
+            delete next.lastError;
+            delete next.waitingSince;
+        } else {
+            next.lastError = run.reason || error || 'some time could not be sent';
+            if (waiting) next.waitingSince = after.waitingSince ?? now.toISOString();
+        }
+        // Review F9: a server that is away is one line when it goes and one when it is back, not a line a row a minute.
+        if (run.away) {
+            if (!after.awaySince) {
+                log(env, `the server does not answer (${run.reason}): the time waits on this PC and is sent when it does`);
+                next.awaySince = now.toISOString();
+            }
+            next.awayRuns = (after.awayRuns ?? 0) + 1;
+        } else if (after.awaySince && run.sent > 0) {
+            log(env, `the server answers again (away since ${after.awaySince}, ${after.awayRuns ?? 1} runs): the waiting time is sent`);
+            delete next.awaySince;
+            delete next.awayRuns;
+        }
+        writeWhole(syncStateFile(dir), JSON.stringify(next));
+        capLog(env);
+        return true;
+    } finally {
+        rmSync(lock, { force: true });
+    }
+}
+
+/**
+ * Wake the worker: always at a start and an end; after a reply when its last run is over a minute old; at a prompt when
+ * over 5 minutes old (one file read). The real hook starts it in a process of its own; tests run it inline.
+ */
+function wake(config: HookConfig, env: Env, now: Date, why: 'force' | 'stop' | 'prompt'): Promise<unknown> | void {
+    if (why !== 'force') {
+        const lastRun = Date.parse(readJson<SyncState>(syncStateFile(path.join(hooksHome(env), 'open')))?.lastRunAt ?? '');
+        if (Number.isFinite(lastRun) && now.getTime() - lastRun < (why === 'stop' ? SYNC_AFTER_STOP_MS : SYNC_AFTER_PROMPT_MS)) return;
+    }
+    if (envOf('KAAGA_HOOKS_SYNC', env) !== 'detached') return runSync(apiFor(config, env), config, env, now);
+    try {
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'sync'], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+        child.unref();
+    } catch (err) {
+        log(env, `sync could not start: ${err instanceof Error ? err.message : String(err)}`);
+    }
+}
+
+/** One line for the agent when nothing could be sent for a day while time waits (once a day). */
+function stuckLine(env: Env, now: Date): string | null {
+    const state = readJson<SyncState>(syncStateFile(path.join(hooksHome(env), 'open')));
+    if (!state?.waiting) return null;
+    // Review F11: told when time has waited 24 hours (a PC that never had a good run was told at its first failure).
+    const since = Date.parse(state.waitingSince ?? '');
+    if (!Number.isFinite(since) || now.getTime() - since < 86_400_000) return null;
+    if (askedToday('sync-stuck', env, now)) return null;
+    markAsked('sync-stuck', env, now);
+    const hours = Math.round((state.waiting / 60) * 10) / 10;
+    return `Kaaga has not been able to send ${hours} h of the user's time from this PC since ${dayLabel(new Date(since))}: ${state.lastError ?? 'the server did not answer'}. It is kept on this PC. Tell the user in one line at a natural pause.`;
+}
+
+/** Within 48 hours of this PC's first 0.6.0 run (or before it): a resumed chat keeps a key of its own, as 0.5.x did. */
+function resumeKeyed(env: Env, now: Date): boolean {
+    let since = NaN;
+    try {
+        since = Date.parse(readFileSync(v2SinceFile(path.join(hooksHome(env), 'open')), 'utf8').trim());
+    } catch {
+        return true;
+    }
+    return !Number.isFinite(since) || now.getTime() - since < 48 * 3600_000;
 }
 
 /** A refusal of what was sent (a 4xx other than "too slow" or "too many"): waiting never makes it pass. */
 const isRefusal = (err: unknown): err is ApiError => err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
 
-/** The later of some ISO times (an undefined one does not count). */
-function latest(...times: Array<string | undefined>): string {
-    let best = '';
-    let bestMs = -Infinity;
-    for (const t of times) {
-        const ms = t ? Date.parse(t) : NaN;
-        if (Number.isFinite(ms) && ms > bestMs) {
-            best = t as string;
-            bestMs = ms;
-        }
-    }
-    return best;
-}
-
-const lastStamp = (s: OpenSession): string | undefined => s.stamps.length ? s.stamps[s.stamps.length - 1] : undefined;
-
 /** A session the server would not take (ECOSYSTEM_AUDIT_PLAN rule 2): kept in ~/.kaaga/failed/, told once at the next start. */
 interface FailedClose {
     key: string;
     pieceKey: string;
+    /** The day of the row (this PC's clock): one file a row and day (review F10). */
+    day?: string;
     project: string;
     startedAt: string;
     endedAt: string;
@@ -1157,7 +1603,7 @@ const failedDir = (env: Env) => path.join(hooksHome(env), 'failed');
 function keepFailed(env: Env, f: FailedClose): void {
     try {
         mkdirSync(failedDir(env), { recursive: true });
-        writeFileSync(path.join(failedDir(env), `${safeName(f.key)}.json`), JSON.stringify(f));
+        writeFileSync(path.join(failedDir(env), `${safeName(f.key)}${f.day ? `-${f.day}` : ''}.json`), JSON.stringify(f));
     } catch (err) {
         log(env, `failed/: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1208,29 +1654,12 @@ async function putSession(api: KaagaApi, key: string, body: Record<string, unkno
     }
 }
 
-/** Sessions whose window was closed without SessionEnd: last stamp over 30 minutes ago, or a failed close. */
-async function sweep(api: KaagaApi, dir: string, current: string, env: Env, now: Date): Promise<void> {
-    let names: string[] = [];
-    try {
-        names = readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.flush.json'));
-    } catch {
-        return;
-    }
-    for (const name of names) {
-        const file = path.join(dir, name);
-        if (file === current) continue;
-        const s = readJson<OpenSession>(file);
-        const last = s ? Math.max(...s.stamps.map((x) => Date.parse(x)).filter((n) => Number.isFinite(n)), 0) : 0;
-        if (!s || s.endedAt || now.getTime() - last > STALE_MS) await close(api, file, s?.endedAt ?? new Date(last || now.getTime()).toISOString(), env, now);
-    }
-}
-
 /**
- * A session file for this Claude Code session. `resumed`: a later part of a session whose first part
- * may already be logged gets a key of its own (`cc_<id>:r<time>`). `stamps`: 1 = the start counts as
- * the first stamp; 0 = the caller adds the first one (a prompt).
+ * A session file for this Claude Code session (its stamps are the caller's to append). `resumed`: a later part of a
+ * session whose first part may already be logged gets a key of its own (`cc_<id>:r<time>`): only in the 48 hours after
+ * this PC's first 0.6.0 run, when a 0.5.x close may have logged the chat's earlier part.
  */
-function newOpenSession(sessionId: string, cwd: string, rule: Pick<ResolvedRule, 'key' | 'root' | 'ask'>, now: Date, resumed: boolean, stamps: 0 | 1): OpenSession {
+function newOpenSession(sessionId: string, cwd: string, rule: Pick<ResolvedRule, 'key' | 'root' | 'ask'>, now: Date, resumed: boolean): OpenSession {
     const at = now.toISOString();
     const root = rule.root;
     return {
@@ -1240,7 +1669,6 @@ function newOpenSession(sessionId: string, cwd: string, rule: Pick<ResolvedRule,
         project: rule.key,
         ...(rule.ask ? { pending: true } : {}),
         startedAt: at,
-        stamps: stamps ? [at] : [],
         prompts: 0,
         heads: reposOf(root)
             .map((repo) => ({ repo, head: git(repo, ['rev-parse', 'HEAD']) ?? '' }))
@@ -1302,13 +1730,14 @@ export async function runHook(event: string, input: Record<string, unknown>, env
         // A folder no longer read in full (its rule changed mid-session, or the chat became work): whatever words wait are held, never sent.
         if (mode !== 'full') holdWords(dir, sessionId, env);
         let s = readJson<OpenSession>(file);
-        // A session whose line is logged already stayed on the PC only for its unsent words; time stamped onto it was
-        // never sent (11-30: an afternoon and a morning of this chat were lost that way). The rest is a part of its own.
-        if (s?.logged) s = { ...newOpenSession(sessionId, cwd, rule, now, true, 0), ...(sessionTitle ? { sessionTitle } : {}) };
-        // No open file on a prompt: the session was swept (idle over 30 minutes, then another session
-        // started) or began before the hooks were installed. The rest of it is a session of its own.
-        if (!s && event === 'prompt') s = newOpenSession(sessionId, cwd, rule, now, true, 0);
+        // A 0.5.x session whose line is logged already stayed on the PC only for its unsent words; time stamped onto it
+        // was never sent (11-30). The rest is a part of its own.
+        if (s?.logged) s = { ...newOpenSession(sessionId, cwd, rule, now, true), ...(sessionTitle ? { sessionTitle } : {}) };
+        // No open file on a prompt: the chat began before the hooks were installed, or its files went (two days quiet).
+        if (!s && event === 'prompt') s = newOpenSession(sessionId, cwd, rule, now, resumeKeyed(env, now));
         if (!s) return '';
+        // TIME_TRUTH_PLAN stage 4: the stamp is one appended line (two hooks at once can never tear it).
+        appendStamp(dir, sessionId, { at, k: event === 'prompt' ? 'p' : 'e' });
         const firstPrompt = s.firstPrompt ?? (event === 'prompt' ? promptTitle(input['prompt']) ?? undefined : undefined);
         // His words (a "full" folder, or a chat they said is theirs): what he typed, and the start of the agent's answer to it.
         if (mode === 'full') {
@@ -1324,17 +1753,16 @@ export async function runHook(event: string, input: Record<string, unknown>, env
         }
         // The buddy's note, once, where he gets his brief (never in a work folder).
         const note = event === 'prompt' && rule.brief && config.brief ? noteToShow(s, env, now) : null;
-        writeFileSync(
-            file,
-            JSON.stringify({
-                ...s,
-                stamps: [...s.stamps, at],
-                prompts: s.prompts + (event === 'prompt' ? 1 : 0),
-                ...(firstPrompt ? { firstPrompt } : {}),
-                ...(sessionTitle ? { sessionTitle } : {}),
-                ...(note ? { notesShown: [...(s.notesShown ?? []), note.id].slice(-20) } : {}),
-            })
-        );
+        // The first prompt of each local day titles that day's row.
+        const dayTitle = event === 'prompt' && !s.dayTitles?.[today] ? promptTitle(input['prompt']) : null;
+        writeSession(file, {
+            ...s,
+            prompts: s.prompts + (event === 'prompt' ? 1 : 0),
+            ...(firstPrompt ? { firstPrompt } : {}),
+            ...(sessionTitle ? { sessionTitle } : {}),
+            ...(note ? { notesShown: [...(s.notesShown ?? []), note.id].slice(-20) } : {}),
+            ...(dayTitle ? { dayTitles: { ...(s.dayTitles ?? {}), [today]: dayTitle } } : {}),
+        });
         // A server that speaks message numbers gets each message as it is typed (a detached send; the
         // server reads a session's messages together a little later, or at once while a question is open).
         // An older one gets today's pieces: when 2,000 characters or 30 minutes wait, after a reply.
@@ -1344,6 +1772,8 @@ export async function runHook(event: string, input: Record<string, unknown>, env
             const state = readJson<FlushState>(flushFile(dir, sessionId));
             if (numbered ? leftover(lines, state, true) > 0 : flushDue(lines, state?.sent ?? 0, now)) await startFlush(api, dir, sessionId, env, now);
         }
+        // TIME_TRUTH_PLAN stage 4: the time goes to the server while the chat is open (after a reply, at most once a minute).
+        await wake(config, env, now, event === 'stop' ? 'stop' : 'prompt');
         // B10: in a `nudge` folder every prompt reminds the agent to save quietly (with the clock), and once a day to offer to log the work.
         const nudge = event === 'prompt' && rule.nudge ? [nudgeText(now), ...logReminders(clockProject, now, firstToday, env)] : [];
         return [note ? `Kaaga, from the user's buddy (pass it on in one sentence at a natural pause; skip it if they are in the middle of something): ${note.text}` : '', ...nudge]
@@ -1351,62 +1781,78 @@ export async function runHook(event: string, input: Record<string, unknown>, env
             .join('\n');
     }
     if (event === 'end') {
-        if (existsSync(file)) await close(api, file, at, env, now);
+        const s = readJson<OpenSession>(file);
+        if (s) {
+            appendStamp(dir, sessionId, { at, k: 'e' });
+            writeSession(file, { ...s, ended: true });
+        }
+        await wake(config, env, now, 'force');
         return '';
     }
     if (event !== 'start') return '';
 
-    await sweep(api, dir, file, env, now);
     pruneClocks(env, now);
     pruneParts(dir, now);
     let session = readJson<OpenSession>(file);
     if (!session) {
-        // A resumed session whose first part was already logged gets a key of its own.
-        const resumed = input['source'] === 'resume' || input['source'] === 'compact';
-        session = { ...newOpenSession(sessionId, cwd, rule, now, resumed, 1), ...(sessionTitle ? { sessionTitle } : {}) };
-        writeFileSync(file, JSON.stringify(session));
+        // A resumed session whose first part a 0.5.x close may have logged gets a key of its own (48 hours after the upgrade).
+        const resumed = (input['source'] === 'resume' || input['source'] === 'compact') && resumeKeyed(env, now);
+        session = { ...newOpenSession(sessionId, cwd, rule, now, resumed), ...(sessionTitle ? { sessionTitle } : {}) };
+        writeSession(file, session);
+    } else if (session.ended) {
+        // The same chat again (a resume): it goes on under its key.
+        const { ended: _e, ...rest } = session;
+        session = rest;
+        writeSession(file, session);
     }
+    // Review F4 (12-04): a compaction is not a start. It can come in the middle of an agent's turn, and a start
+    // stamp there would cut the rest of the turn to 5 minutes.
+    if (input['source'] !== 'compact') appendStamp(dir, sessionId, { at, k: 's' });
+    // TIME_TRUTH_PLAN stage 4: every chat's time is sent (in a process of its own for the real hook).
+    await wake(config, env, now, 'force');
     // EASY_SETUP_PLAN §3.5: a new folder asks once (a day, across this PC's chats); nothing more is said until it has an answer.
     if (rule.ask) {
         if (askedToday(rule.key, env, now)) return '';
         markAsked(rule.key, env, now);
         return askText(rule.name);
     }
-    // ECOSYSTEM_AUDIT_PLAN rule 2: a chat the server would not log is told once, here, whatever else the start says.
-    const failed = failedLines(env, now);
+    // ECOSYSTEM_AUDIT_PLAN rule 2: a chat the server would not log is told once, here, whatever else the start says;
+    // TIME_TRUTH_PLAN: and time that could not be sent for a day, once a day.
+    const stuck = stuckLine(env, now);
+    const failed = [...failedLines(env, now), ...(stuck ? [stuck] : [])];
     if (!config.brief || !rule.brief) return failed.join('\n');
+    // TIME_TRUTH_PLAN stage 1: the agent always hears the session's key, brief or not (without it, its checkpoint
+    // opened a second row for the same hours).
+    const keyLine =
+        `Kaaga (session-start hook): this Claude Code session is logged by the hook (key ${session.key}, project "${session.project}"). ` +
+        `When you finish a piece of work here, call checkpoint once with that key, project "${session.project}", a short title and the nextStep, so the project's next step stays current. ` +
+        'If you study or practise with them, checkpoint as the kaaga-study skill says, with the same key.';
     try {
-        const brief = await api.get<Brief>('/api/brief', { project: session.project, key: session.key });
+        const brief = await briefApiFor(config, env).get<Brief>('/api/brief', { project: session.project, key: session.key });
         // Stage 4: what the server speaks, and the buddy's open questions (a short reply is read while one is open).
         noteCapture(config, env, brief.capture);
         const asks = (brief.asks ?? []).map((a) => ({ id: a._id, until: a.until }));
         if (asks.length) {
             session = { ...session, asks };
-            writeFileSync(file, JSON.stringify(session));
+            writeSession(file, session);
         }
         // The brief carries the buddy's newest note: it counts as shown in this session, and it is the
         // note file's note from now on (so a prompt never repeats it, or brings back an older one).
         const b = brief.buddy;
         if (b?.note && b.noteId) {
             writeFileSync(noteFile(env), JSON.stringify({ id: b.noteId, text: b.note, day: b.noteDay ?? '' } satisfies BuddyNote));
-            writeFileSync(file, JSON.stringify({ ...session, notesShown: [...(session.notesShown ?? []), b.noteId].slice(-20) }));
+            writeSession(file, { ...session, notesShown: [...(session.notesShown ?? []), b.noteId].slice(-20) });
         }
-        return [
-            `Kaaga (session-start hook): where the user stands. This Claude Code session is logged by the hook (key ${session.key}, project "${session.project}"). ` +
-                `When you finish a piece of work here, call checkpoint once with that key, project "${session.project}", a short title and the nextStep, so the project's next step stays current. ` +
-                'If you study or practise with them, checkpoint as the kaaga-study skill says, with the same key.',
-            briefText(brief),
-            ...failed,
-        ].join('\n');
+        return [`${keyLine} Where the user stands:`, briefText(brief), ...failed].join('\n');
     } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         log(env, `brief: ${reason}`);
         // A refusal (a 400, a 403: the token's scopes) will not pass by waiting: the agent hears it, once a day.
         if (isRefusal(err) && !askedToday('brief-refused', env, now)) {
             markAsked('brief-refused', env, now);
-            return [`Kaaga's brief could not load for this chat: the server said "${reason}" (HTTP ${err.status}). Tell the user in one line; their time here is still logged.`, ...failed].join('\n');
+            return [keyLine, `Kaaga's brief could not load for this chat: the server said "${reason}" (HTTP ${err.status}). Tell the user in one line; their time here is still logged.`, ...failed].join('\n');
         }
-        return failed.join('\n');
+        return [keyLine, ...failed].join('\n');
     }
 }
 
@@ -1419,8 +1865,39 @@ async function main(): Promise<void> {
         if (sessionId && config) await flushWords(apiFor(config), path.join(hooksHome(), 'open'), sessionId, process.env);
         process.exit(0);
     }
+    if (event === 'rebuild') {
+        // TIME_TRUTH_PLAN 4.9 by hand: `hook.js rebuild --dry` prints what it would do; `hook.js rebuild` does it, once.
+        const config = loadHookConfig();
+        if (!config) {
+            process.stdout.write('Kaaga is not set up on this PC.\n');
+            process.exit(1);
+        }
+        try {
+            const lines = await rebuildOnce(apiFor(config, process.env, SYNC_TIMEOUT_MS), config, process.env, new Date(), process.argv.includes('--dry'));
+            process.stdout.write(`${lines.join('\n')}\n`);
+        } catch (err) {
+            // Review F8.7: one line, no stack.
+            const reason = err instanceof Error ? err.message : String(err);
+            log(process.env, `rebuild: ${reason}`);
+            process.stdout.write(`${reason}\n`);
+            process.exit(1);
+        }
+        process.exit(0);
+    }
+    if (event === 'sync' || event === 'sweep') {
+        // The worker (started by a hook): its own process, no stdin, no output, long waits.
+        const config = loadHookConfig();
+        try {
+            if (config) await runSync(apiFor(config, process.env, SYNC_TIMEOUT_MS), config, process.env);
+        } catch (err) {
+            log(process.env, `sync: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        process.exit(0);
+    }
     try {
-        const out = await runHook(event, await readStdin());
+        // The real hook sends in a process of its own (tests, and an explicit KAAGA_HOOKS_SYNC=inline, send inline).
+        const env = { ...process.env, KAAGA_HOOKS_SYNC: process.env['KAAGA_HOOKS_SYNC'] ?? 'detached' };
+        const out = await runHook(event, await readStdin(), env);
         if (out) process.stdout.write(`${out.slice(0, 9000)}\n`);
     } catch (err) {
         log(process.env, `${event}: ${err instanceof Error ? err.message : String(err)}`);

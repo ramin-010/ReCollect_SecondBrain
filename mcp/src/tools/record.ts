@@ -313,7 +313,12 @@ ${MORE_TOOLS_LINE}`;
             if (w.staleStep) lines.push(`Its next step still says ${quote(w.staleStep, 120)}: send the new nextStep, or "" when that is done.`);
             // §12.5: a chat that runs into a new day says so, so "was yesterday logged?" has an answer.
             if (w.dayPart) lines.push(`Today (${shortDay(w.dayPart.day)}) counts on its own; this chat began ${shortDay(w.dayPart.began)}, which keeps its ${w.dayPart.beganMinutes ? mins(w.dayPart.beganMinutes) : 'time'}. list_sessions shows each day.`);
-            if (w.cut?.length) lines.push(`Cut to fit: ${w.cut.join(', ')}.`);
+            // TIME_TRUTH_PLAN review F2: the server keeps the hook's (or the user's) time over an agent's minutes: say so,
+            // so the agent does not send them again.
+            const timeKept = w.cut?.includes('minutes') && !!(s as { timedBy?: string | null }).timedBy && (s as { timedBy?: string | null }).timedBy !== 'agent';
+            if (timeKept) lines.push("This chat's time is kept by the hook (or the user set it): the minutes and end you sent were not used; don't send them again.");
+            const cut = (w.cut ?? []).filter((c) => !(timeKept && c === 'minutes'));
+            if (cut.length) lines.push(`Cut to fit: ${cut.join(', ')}.`);
             const text = lines.join('\n');
             return w.topicEditId ? withUndo(text, w.topicEditId) : text;
         }

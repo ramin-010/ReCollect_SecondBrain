@@ -9,11 +9,12 @@
 // A chat (one session) can say what it is, whatever its folder: ~/.kaaga/open/<session>.kind.jsonl holds each
 // change (when, what, and who said so: the agent, or the user's own word), appended by set_chat or by the prompt hook
 // when they type /study, /build or /work. The hook splits the session's time there when it closes.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ApiError, type KaagaApi } from './api.js';
 import { kaagaHome } from './config.js';
+import { writeWhole } from './files.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -133,7 +134,8 @@ export function readRules(url: string, env: Env = process.env): RulesCache | nul
 function writeRules(cache: RulesCache, env: Env): void {
     try {
         mkdirSync(kaagaHome(env), { recursive: true });
-        writeFileSync(rulesFile(env), JSON.stringify(cache));
+        // Written whole (review F12): a torn rules file read as "no rules" made every folder "ask" and held its words.
+        writeWhole(rulesFile(env), JSON.stringify(cache));
     } catch {
         // The next start fetches them again.
     }

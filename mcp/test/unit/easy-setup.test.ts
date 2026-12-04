@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addPart, folderOf, partAt, projectFolder, readParts, readRules, refreshRules, slashKind, workFolderAbove } from '../../src/folders.js';
-import { chatMode, resolveRule, runHook, splitSession, type HookConfig, type ResolvedRule } from '../../src/hook.js';
+import { chatMode, resolveRule, runHook, type HookConfig, type ResolvedRule } from '../../src/hook.js';
+import { countedSpans, dayPieces } from '../../src/time.js';
 import { KaagaApi } from '../../src/api.js';
 import { connect, fail, ok, type Harness } from './harness.js';
 
@@ -71,23 +72,23 @@ describe('a chat’s parts', () => {
         expect(partAt(parts, Date.parse('2026-11-23T10:00:00Z'))).toBeNull();
     });
 
-    it('the time splits where it changed; the same thing twice is one part', () => {
+    it('the time splits where it changed; the same thing twice is one part (TIME_TRUTH_PLAN: cut where it changed)', () => {
         const at = (m: number) => new Date(Date.UTC(2026, 10, 23, 10, m)).toISOString();
-        const stamps = [0, 2, 4, 6, 8, 10, 12, 14].map(at);
-        const pieces = splitSession(stamps, at(0), at(16), [{ at: at(7), kind: 'study', by: 'chat' }, { at: at(11), kind: 'study', by: 'agent' }], 'work');
-        expect(pieces).toEqual([
-            { from: at(0), to: at(7), minutes: 6, part: null },
-            { from: at(7), to: at(16), minutes: 10, part: { at: at(7), kind: 'study', by: 'chat' } },
+        const stamps = [0, 2, 4, 6, 8, 10, 12, 14, 16].map((m) => ({ at: at(m) }));
+        const pieces = dayPieces(countedSpans(stamps), [{ at: at(7), kind: 'study', by: 'chat' }, { at: at(11), kind: 'study', by: 'agent' }], 'work', at(0));
+        expect(pieces.map((x) => [x.from, x.to, x.minutes, x.part])).toEqual([
+            [at(0), at(7), 7, null],
+            [at(7), at(16), 9, { at: at(7), kind: 'study', by: 'chat' }],
         ]);
-        // Past midnight (this computer's clock): the day's time is the day's, in a part of its own (11-26).
+        // Past midnight (this computer's clock): the day's time is the day's, in a piece of its own (11-26).
         const loc = (m: number) => new Date(2026, 10, 23, 23, 50 + m).toISOString();
-        const night = splitSession([0, 2, 4, 6, 8, 10, 12, 14, 16, 18].map(loc), loc(0), loc(20), [{ at: loc(-5), kind: 'study', by: 'chat' }], 'work');
-        expect(night.map((p) => [p.from, p.to, p.minutes, p.part?.kind])).toEqual([
-            [loc(0), loc(10), 10, 'study'],
-            [loc(10), loc(20), 10, 'study'],
+        const night = dayPieces(countedSpans([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20].map((m) => ({ at: loc(m) }))), [{ at: loc(-5), kind: 'study', by: 'chat' }], 'work', loc(0));
+        expect(night.map((x) => [x.from, x.to, x.minutes, x.part?.kind, x.n])).toEqual([
+            [loc(0), loc(10), 10, 'study', 0],
+            [loc(10), loc(20), 10, 'study', 0],
         ]);
         // From the start: the whole chat is one part of that kind.
-        expect(splitSession(stamps, at(0), at(16), [{ at: at(-5), kind: 'study', by: 'agent' }], 'work')).toHaveLength(1);
+        expect(dayPieces(countedSpans(stamps), [{ at: at(-5), kind: 'study', by: 'agent' }], 'work', at(0))).toHaveLength(1);
     });
 });
 
@@ -222,7 +223,6 @@ describe('the hooks in server mode', () => {
         await runHook('start', input(cwd, { session_id: 'k3' }), env, t(40));
         const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/cc_k1'));
         expect(put?.body).toMatchObject({ project: 'side-project', minutes: 8, source: 'hook' });
-        expect(existsSync(path.join(home, 'open', 'k1.json'))).toBe(false);
     });
 
     it('a work folder: time only; a typed /study reads the rest as theirs; the time splits there; the parts say what they are', async () => {
@@ -246,9 +246,13 @@ describe('the hooks in server mode', () => {
         expect(words[0]!.body).toMatchObject({ project: 'erp-workspace', chat: { kind: 'study', by: 'chat' } });
         expect(words[0]!.body.office).toBeUndefined();
         expect(words.flatMap((w) => w.body.messages.map((m: { text: string }) => m.text))).toEqual(['explain how consistent hashing spreads keys over servers', 'and how virtual nodes even out the load']);
-        const puts = calls.filter((c) => c.method === 'PUT');
-        expect(puts.map((p) => p.url.split('/').pop())).toEqual(['cc_k1', 'cc_k1%3Ak1']);
-        expect(puts[0]!.body).toMatchObject({ project: 'erp-workspace', minutes: 10, titleIfNew: 'erp-workspace', details: {} });
+        // TIME_TRUTH_PLAN: sent while the chat runs; the last send of each stretch counts. The day's second stretch is :s1.
+        const byKey = new Map<string, (typeof calls)[number]>();
+        for (const c of calls) if (c.method === 'PUT') byKey.set(c.url.split('/').pop()!, c);
+        expect([...byKey.keys()]).toEqual(['cc_k1', 'cc_k1%3As1']);
+        const puts = [...byKey.values()];
+        expect(puts[0]!.body).toMatchObject({ project: 'erp-workspace', minutes: 10, titleIfNew: 'erp-workspace' });
+        expect(puts[0]!.body.details).toBeUndefined();
         expect(puts[0]!.body.chatKind).toBeUndefined();
         expect(puts[1]!.body).toMatchObject({ project: 'erp-workspace', minutes: 12, chatKind: 'study', kindBy: 'chat', startedAt: t(10).toISOString(), endedAt: t(22).toISOString() });
     });
@@ -257,7 +261,7 @@ describe('the hooks in server mode', () => {
         const { env, calls } = setup([{ key: 'notes', kind: 'personal', tracking: 'full', decided: true }]);
         const cwd = path.join(home, 'notes');
         mkdirSync(cwd);
-        expect(await runHook('start', input(cwd), env, t(0))).toContain('Kaaga (session-start hook): where the user stands');
+        expect(await runHook('start', input(cwd), env, t(0))).toContain('Where the user stands:');
         await runHook('prompt', input(cwd, { prompt: 'I am finally learning to cook on weekends' }), env, t(1));
         await runHook('prompt', input(cwd, { prompt: '/work' }), env, t(3));
         await runHook('prompt', input(cwd, { prompt: 'the ACME client wants the export by friday' }), env, t(5));

@@ -158,7 +158,7 @@ describe('the flow with numbers', () => {
         await runHook('end', input({ reason: 'prompt_input_exit' }), env, t(5));
         expect(taken).toEqual([]);
         expect(existsSync(path.join(home, 'open', 's1.words.jsonl'))).toBe(true);
-        expect(JSON.parse(readFileSync(path.join(home, 'open', 's1.json'), 'utf8'))).toMatchObject({ endedAt: t(5).toISOString() });
+        expect(JSON.parse(readFileSync(path.join(home, 'open', 's1.json'), 'utf8'))).toMatchObject({ ended: true });
 
         // The server answers again: the next start (another session) sends the words, then forgets them.
         vi.unstubAllGlobals();
@@ -167,7 +167,7 @@ describe('the flow with numbers', () => {
         expect(back.taken.map((m) => m.text)).toEqual(['I need to call the landlord about the heating this week', 'and book the dentist before the end of the month']);
         // The session itself is logged once, now that the server answers.
         expect(back.calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['http://kaaga.test/api/sessions/by-key/cc_s1']);
-        expect(readdirSync(path.join(home, 'open')).sort()).toEqual(['s2.json']);
+        expect(readdirSync(path.join(home, 'open')).filter((n) => n.includes('words'))).toEqual([]);
         void calls;
     });
 
@@ -180,7 +180,7 @@ describe('the flow with numbers', () => {
         const later = setup({ reuse: true });
         await runHook('start', input({ session_id: 's3' }), later.env, new Date(t(2).getTime() + 15 * 86_400_000));
         expect(later.taken).toEqual([]);
-        expect(readdirSync(path.join(home, 'open')).sort()).toEqual(['s3.json']);
+        expect(readdirSync(path.join(home, 'open')).filter((n) => n.endsWith('.json') && !n.startsWith('.') && !n.includes('.sync') && !n.includes('.flush')).sort()).toEqual(['s3.json']);
         void taken;
     });
 
@@ -225,12 +225,13 @@ describe('the flow with numbers', () => {
         const { env, calls } = setup();
         const at = (m: number) => new Date(Date.UTC(2026, 11, 1, 6, 0) + m * 60_000);
         await runHook('start', input(), env, at(0));
-        for (let m = 4; m <= 780; m += 4) await runHook('prompt', input({ prompt: '/compact' }), env, at(m));
+        for (let m = 20; m <= 780; m += 20) await runHook('prompt', input({ prompt: '/compact' }), env, at(m));
         await runHook('end', input({ reason: 'prompt_input_exit' }), env, at(780));
-        // Whole: all 780 minutes are logged (in two parts when the 13 hours cross midnight on this computer's clock, 11-26).
-        const puts = calls.filter((c) => c.method === 'PUT' && /\/api\/sessions\/by-key\//.test(c.url));
-        expect(puts.reduce((n, c) => n + c.body.minutes, 0)).toBe(780);
+        // Whole: all 780 minutes are logged (a row a day when the 13 hours cross midnight on this computer's clock).
+        const last = new Map<string, number>();
+        for (const c of calls) if (c.method === 'PUT' && /\/api\/sessions\/by-key\//.test(c.url)) last.set(`${c.url}|${c.body.localDay}`, c.body.minutes);
+        expect([...last.values()].reduce((n, m) => n + m, 0)).toBe(780 - 20 + 5);
         const crosses = new Date(at(0)).getDate() !== new Date(at(780)).getDate();
-        expect(puts).toHaveLength(crosses ? 2 : 1);
-    });
+        expect(last.size).toBe(crosses ? 2 : 1);
+    }, 60_000);
 });

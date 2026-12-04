@@ -65,7 +65,8 @@ describe('the session tells the server its folder’s kind', () => {
         const { env, puts } = setup([{ path: 'D:/erp-workspace/', kind: 'work' }]);
         await run(env, 'D:/erp-workspace');
         expect(puts).toHaveLength(1);
-        expect(puts[0]).toMatchObject({ projectKind: 'work', project: 'erp-workspace', titleIfNew: 'erp-workspace', details: {} });
+        expect(puts[0]).toMatchObject({ projectKind: 'work', project: 'erp-workspace', titleIfNew: 'erp-workspace' });
+        expect(puts[0]).not.toHaveProperty('details');
     });
 
     it('a study folder says study; an older server that refuses the field gets the session without it', async () => {

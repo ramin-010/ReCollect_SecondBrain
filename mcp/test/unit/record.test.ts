@@ -125,6 +125,15 @@ describe('checkpoint', () => {
         expect((await h.call('checkpoint', { key: 's_k' })).text).toMatch(/^Send at least a title/);
     });
 
+    it('minutes sent on a chat the hook times: says they were not used, never "cut to fit" (TIME_TRUTH_PLAN review F2)', async () => {
+        const hookRow = written({ cut: ['minutes', 'title'] });
+        ((hookRow as { data: { session: Record<string, unknown> } }).data.session)['timedBy'] = 'hook';
+        h = await connect({ 'PUT /api/sessions/by-key/s_k': hookRow });
+        const res = await h.call('checkpoint', { key: 's_k', title: 'Outbox', minutes: 90 });
+        expect(res.text).toContain("This chat's time is kept by the hook (or the user set it): the minutes and end you sent were not used; don't send them again.");
+        expect(lastLine(res.text)).toBe('Cut to fit: title.');
+    });
+
     it('a refusal from the server stays an error', async () => {
         h = await connect({ 'PUT /api/sessions/by-key/s_k': fail(400, 'title: Too big') });
         const other = await h.call('checkpoint', { key: 's_k', title: 'x'.repeat(10) });

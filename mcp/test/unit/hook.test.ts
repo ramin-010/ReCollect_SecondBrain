@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeMinutes, isAllowed, projectOf, projectRoot, promptTitle, runHook, worthLogging } from '../../src/hook.js';
+import { activeMinutes, isAllowed, projectOf, projectRoot, promptTitle, runHook } from '../../src/hook.js';
 
 describe('the pure parts', () => {
     it('allowed folders: a prefix, any case, either slash', () => {
@@ -18,15 +18,6 @@ describe('the pure parts', () => {
         const at = (m: number) => new Date(Date.UTC(2026, 10, 14, 10, m)).toISOString();
         expect(activeMinutes([at(0), at(3), at(4), at(30), at(32)])).toBe(3 + 1 + 5 + 2);
         expect(activeMinutes([at(0)])).toBe(0);
-    });
-
-    it('too small to log: under 2 minutes or fewer than 2 prompts', () => {
-        expect(worthLogging({ prompts: 3 }, 1, {})).toBe(false);
-        expect(worthLogging({ prompts: 1 }, 30, {})).toBe(false);
-        expect(worthLogging({ prompts: 2 }, 2, {})).toBe(true);
-        expect(worthLogging({ prompts: 0 }, 0, { KAAGA_HOOKS_MIN_MINUTES: '0', KAAGA_HOOKS_MIN_PROMPTS: '0' })).toBe(true);
-        // KAAGA_REBRAND_PLAN D7: the older names still work.
-        expect(worthLogging({ prompts: 0 }, 0, { RECOLLECT_HOOKS_MIN_MINUTES: '0', RECOLLECT_HOOKS_MIN_PROMPTS: '0' })).toBe(true);
     });
 
     it('the project is the folder name, lower case', () => {
@@ -84,19 +75,29 @@ describe('the flow', () => {
 
     const input = (over: Record<string, unknown> = {}) => ({ session_id: 's1', cwd: 'E:/PERSONAL_PROJECTS/second_brain', source: 'startup', ...over });
 
-    it('a session longer than the server takes is logged with its most (600 minutes), never refused at every start', async () => {
+    /** The last body sent for each row key (the worker sends a row again whenever its time grows). */
+    const lastPuts = (calls: Array<{ method: string; url: string; body: unknown }>) => {
+        const rows = new Map<string, Record<string, unknown>>();
+        for (const c of calls) if (c.method === 'PUT') rows.set(decodeURIComponent(c.url.split('/by-key/')[1]!) + '|' + String((c.body as Record<string, unknown>)['localDay']), c.body as Record<string, unknown>);
+        return rows;
+    };
+
+    it('a long day is logged whole, each day of it a row the server takes (1440 at most)', async () => {
         const { env, calls } = setup();
         const t = (m: number) => new Date(Date.UTC(2026, 10, 14, 6, 0) + m * 60_000);
         await runHook('start', input(), env, t(0));
-        // A prompt every 4 minutes for 13 hours: 780 active minutes.
-        for (let m = 4; m <= 780; m += 4) await runHook('prompt', input(), env, t(m));
+        // A turn every 20 minutes for 13 hours, each with its reply: 780 minutes of work, across this PC's midnight or not.
+        for (let m = 0; m < 780; m += 20) {
+            await runHook('prompt', input(), env, t(m + 1));
+            await runHook('stop', input(), env, t(m + 20));
+        }
         await runHook('end', input({ reason: 'prompt_input_exit' }), env, t(780));
-        const put = calls.find((c) => c.method === 'PUT')!;
-        expect(put.body).toMatchObject({ minutes: 600 });
-        // About 200 hook runs, each writing files: about a second alone, more beside the other suites' workers.
-    }, 20_000);
+        const rows = [...lastPuts(calls).values()];
+        expect(rows.reduce((a, r) => a + (r['minutes'] as number), 0)).toBe(780);
+        for (const r of rows) expect(r['minutes'] as number).toBeLessThanOrEqual(1440);
+    }, 60_000);
 
-    it('start prints the brief and opens the session; prompts stamp it; end logs it under cc_<session> and forgets it', async () => {
+    it('start prints the brief and opens the session; each turn is stamped; the time is sent while the chat is open, under cc_<session>', async () => {
         const { env, calls } = setup();
         const t = (m: number) => new Date(Date.UTC(2026, 10, 14, 10, m));
         const out = await runHook('start', input(), env, t(0));
@@ -107,12 +108,19 @@ describe('the flow', () => {
         expect(calls[1]!.url).toContain('/api/brief?project=second_brain&key=cc_s1');
         await runHook('prompt', input(), env, t(1));
         await runHook('stop', input(), env, t(4));
+        // TIME_TRUTH_PLAN stage 4: the first reply's end already sends the time so far.
+        expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
         await runHook('prompt', input(), env, t(5));
         await runHook('end', input({ reason: 'prompt_input_exit' }), env, t(9));
-        const put = calls.find((c) => c.method === 'PUT')!;
+        const puts = calls.filter((c) => c.method === 'PUT');
+        const put = puts[puts.length - 1]!;
         expect(put.url).toBe('http://kaaga.test/api/sessions/by-key/cc_s1');
-        expect(put.body).toMatchObject({ kindIfNew: 'build', source: 'hook', project: 'second_brain', minutes: 9, startedAt: t(0).toISOString(), endedAt: t(9).toISOString() });
-        expect(readdirSync(path.join(home, 'open'))).toEqual([]);
+        expect(put.body).toMatchObject({ kindIfNew: 'build', source: 'hook', project: 'second_brain', minutes: 9, startedAt: t(0).toISOString(), endedAt: t(9).toISOString(), localDay: '2026-11-14' });
+        expect((put.body as { spans: unknown[] }).spans).toHaveLength(1);
+        // The chat's files stay two days (a resume goes on under the same key), then go.
+        expect(readdirSync(path.join(home, 'open')).filter((n) => n.startsWith('s1.'))).toEqual(['s1.json', 's1.sync.json', 's1.time.jsonl']);
+        await runHook('start', input({ session_id: 'later' }), env, new Date(Date.UTC(2026, 10, 17, 10, 0)));
+        expect(readdirSync(path.join(home, 'open')).filter((n) => n.startsWith('s1.'))).toEqual([]);
     });
 
     it('nothing outside the allowed folders, in subagents, or with KAAGA_HOOKS=off; too small is dropped quietly', async () => {
@@ -128,36 +136,33 @@ describe('the flow', () => {
         expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
     });
 
-    it('a window closed without SessionEnd is logged by the next start (the sweep)', async () => {
+    it('a window closed without SessionEnd: its time is already on the server, up to its last reply', async () => {
         const { env, calls } = setup();
         const t = (m: number) => new Date(Date.UTC(2026, 10, 14, 10, m));
         await runHook('start', input({ session_id: 'old' }), env, t(0));
         await runHook('prompt', input({ session_id: 'old' }), env, t(2));
-        await runHook('prompt', input({ session_id: 'old' }), env, t(6));
-        await runHook('start', input({ session_id: 'new' }), env, t(60));
-        const put = calls.find((c) => c.method === 'PUT')!;
+        await runHook('stop', input({ session_id: 'old' }), env, t(6));
+        // No SessionEnd, no other chat: the reply's end sent it.
+        const put = calls.filter((c) => c.method === 'PUT').at(-1)!;
         expect(put.url).toContain('/cc_old');
         expect(put.body).toMatchObject({ minutes: 6, endedAt: t(6).toISOString() });
-        expect(readdirSync(path.join(home, 'open'))).toEqual(['new.json']);
+        await runHook('start', input({ session_id: 'new' }), env, t(60));
         expect(JSON.parse(readFileSync(path.join(home, 'open', 'new.json'), 'utf8')).key).toBe('cc_new');
     });
 
-    it('a swept window that is used again logs the rest as a session of its own, named by its first prompt', async () => {
+    it('a chat used again after a pause goes on under its own key: one row a day, its title from the day’s first prompt', async () => {
         const { env, calls } = setup();
-        const t = (m: number) => new Date(Date.UTC(2026, 10, 14, 10, m));
+        const t = (m: number) => new Date(Date.UTC(2026, 10, 14, 6, m));
         await runHook('start', input({ session_id: 'old' }), env, t(0));
         await runHook('prompt', input({ session_id: 'old', prompt: 'Build the week targets API' }), env, t(2));
-        await runHook('prompt', input({ session_id: 'old', prompt: 'and the tests' }), env, t(6));
-        await runHook('start', input({ session_id: 'new' }), env, t(60)); // sweeps "old"
-        await runHook('prompt', input({ session_id: 'old', prompt: '/compact' }), env, t(61));
+        await runHook('stop', input({ session_id: 'old' }), env, t(6));
+        await runHook('start', input({ session_id: 'new' }), env, t(60));
         await runHook('prompt', input({ session_id: 'old', prompt: 'Now wire the targets into Home' }), env, t(63));
+        await runHook('stop', input({ session_id: 'old' }), env, t(65));
         await runHook('end', input({ session_id: 'old' }), env, t(65));
-        const puts = calls.filter((c) => c.method === 'PUT');
-        expect(puts).toHaveLength(2);
-        expect(puts[0]!.url).toMatch(/\/cc_old$/);
-        expect(puts[0]!.body).toMatchObject({ minutes: 6, titleIfNew: 'Build the week targets API' });
-        expect(puts[1]!.url).toMatch(/\/cc_old%3Ar[0-9a-z]+$/);
-        expect(puts[1]!.body).toMatchObject({ minutes: 4, titleIfNew: 'Now wire the targets into Home', startedAt: t(61).toISOString() });
+        const rows = lastPuts(calls);
+        expect([...rows.keys()]).toEqual(['cc_old|2026-11-14']);
+        expect(rows.get('cc_old|2026-11-14')).toMatchObject({ minutes: 6 + 5 + 2, titleIfNew: 'Build the week targets API' });
     });
 
     it('the start hook names the project of a subfolder and tells the model how to keep its next step', async () => {

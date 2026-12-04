@@ -319,7 +319,7 @@ export const theirOldServer = (file: string): boolean => {
 // ─── Claude Code ──────────────────────────────────────────────────────
 
 const HOOK_EVENTS: Array<[string, string, Record<string, unknown>, number]> = [
-    ['SessionStart', 'start', { matcher: 'startup|resume|clear|compact' }, 10],
+    ['SessionStart', 'start', { matcher: 'startup|resume|clear|compact' }, 15],
     ['UserPromptSubmit', 'prompt', {}, 5],
     ['Stop', 'stop', {}, 5],
     ['SessionEnd', 'end', {}, 10],

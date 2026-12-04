@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { ApiError, type KaagaApi } from '../api.js';
 import { ToolError } from '../errors.js';
 import { addPart, folderKey, KIND_WORDS, kindOfWord, noteFolder, type ChatKind, type FolderKind, type Tracking } from '../folders.js';
-import { hooksHome, loadHookConfig, type OpenSession } from '../hook.js';
+import { hooksHome, loadHookConfig, readStamps, type OpenSession } from '../hook.js';
 import { CHANGES, defineTool, type ToolContext } from '../tool.js';
 
 /** A chat's own word, kept in this process for a chat without hooks until its next checkpoint carries it. */
@@ -45,7 +45,7 @@ export function openSessionFor(key: string | undefined, folder: string | undefin
     const dir = path.join(hooksHome(env), 'open');
     let names: string[] = [];
     try {
-        names = readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.flush.json'));
+        names = readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.flush.json') && !n.endsWith('.sync.json') && !n.startsWith('.'));
     } catch {
         return null;
     }
@@ -63,8 +63,8 @@ export function openSessionFor(key: string | undefined, folder: string | undefin
             continue;
         }
         if (folder && s.project !== folder) continue;
-        const last = Math.max(0, ...s.stamps.map((x) => Date.parse(x)).filter((n) => Number.isFinite(n)));
-        if (!s.endedAt && (!best || last > best.last)) best = { s, last };
+        const last = Math.max(0, ...readStamps(dir, s.sessionId, s).map((x) => Date.parse(x.at)).filter((n) => Number.isFinite(n)));
+        if (!s.endedAt && !s.ended && (!best || last > best.last)) best = { s, last };
     }
     return best?.s ?? null;
 }

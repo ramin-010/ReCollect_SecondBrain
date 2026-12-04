@@ -62,7 +62,7 @@ function setup(reply: (c: Call) => Reply | undefined, opts: { git?: boolean } = 
 
 const t = (m: number) => new Date(Date.UTC(2026, 10, 27, 4, 30) + m * 60_000);
 const puts = (calls: Call[], key = 'cc_s1') => calls.filter((c) => c.method === 'PUT' && c.url.endsWith(`/api/sessions/by-key/${encodeURIComponent(key)}`));
-const openFiles = () => readdirSync(path.join(home, 'open')).filter((n) => n.endsWith('.json') && !n.includes('.flush') && !n.includes('.kind'));
+const openFiles = () => readdirSync(path.join(home, 'open')).filter((n) => n.endsWith('.json') && !n.includes('.flush') && !n.includes('.kind') && !n.includes('.sync') && !n.startsWith('.'));
 const failedFiles = () => (existsSync(path.join(home, 'failed')) ? readdirSync(path.join(home, 'failed')) : []);
 
 async function chat(env: Record<string, string>, project: string, id: string, from: number, to: number) {
@@ -71,97 +71,91 @@ async function chat(env: Record<string, string>, project: string, id: string, fr
     for (let m = from + 2; m <= to; m += 2) await runHook('prompt', { ...input, prompt: 'Carry on with the hook fixes please' }, env, t(m));
 }
 
-describe('the hook when the server refuses or is away (ECOSYSTEM_AUDIT_PLAN)', () => {
+describe('the hook when the server refuses or is away (ECOSYSTEM_AUDIT_PLAN, TIME_TRUTH_PLAN stage 4)', () => {
     it('commit subjects and the branch go cut to what the server keeps (200, 120), at most 10', async () => {
         const { env, calls, project, commit } = setup(() => undefined, { git: true });
-        await chat(env, project, 's1', 0, 6);
+        // The commits are made now, so the chat runs now (each day's row carries that day's commits).
+        const base = Date.now() - 20 * 60_000;
+        const at = (m: number) => new Date(base + m * 60_000);
+        await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, at(0));
+        await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'Carry on with the hook fixes please' }, env, at(2));
         commit(`MCP: ${'what an AI adds it can take back '.repeat(25)}`);
         for (let i = 0; i < 11; i++) commit(`Commit ${i}`);
-        await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
-        const body = puts(calls)[0]!.body!;
+        await runHook('stop', { session_id: 's1', cwd: project }, env, at(8));
+        await runHook('end', { session_id: 's1', cwd: project }, env, at(8));
+        const body = puts(calls).at(-1)!.body!;
         const details = body['details'] as { branch?: string; commits: string[] };
         expect(details.commits).toHaveLength(10);
         expect(Math.max(...details.commits.map((c) => c.length))).toBeLessThanOrEqual(200);
     }, 60_000);
 
-    it('a refused close is tried once more bare, then kept in failed/ and told once at a start', async () => {
+    it('a refused row is tried once more bare, then kept in failed/ and told once at a start', async () => {
         const { env, calls, project } = setup((c) => (c.method === 'PUT' ? { status: 400, message: 'details.commits.0: Too big: expected string to have <=500 characters' } : undefined));
         await chat(env, project, 's1', 0, 6);
         await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
-        expect(puts(calls)).toHaveLength(1);
-        expect(puts(calls)[0]!.body).toHaveProperty('titleIfNew');
-        expect(JSON.parse(readFileSync(path.join(home, 'open', 's1.json'), 'utf8'))).toMatchObject({ refused: true, failures: 1 });
-
-        // The next start (another chat) sweeps it: the bare row (no title, no commits); refused again: given up and kept.
-        const out = await runHook('start', { session_id: 's2', cwd: project, source: 'startup' }, env, t(60));
         expect(puts(calls)).toHaveLength(2);
+        expect(puts(calls)[0]!.body).toHaveProperty('titleIfNew');
+        // The next run sends the bare row (no title, no commits, no spans); refused again: given up and kept.
         expect(puts(calls)[1]!.body).not.toHaveProperty('titleIfNew');
-        expect(puts(calls)[1]!.body!['details']).toEqual({});
-        expect(openFiles()).toEqual(['s2.json']);
-        expect(failedFiles()).toEqual(['cc_s1.json']);
+        expect(puts(calls)[1]!.body!['spans']).toEqual([]);
+        expect(failedFiles()).toEqual(['cc_s1-2026-11-27.json']);
+        const out = await runHook('start', { session_id: 's2', cwd: project, source: 'startup' }, env, t(60));
         expect(out).toContain('Kaaga could not log the user’s'.replace('’', "'"));
         expect(out).toContain('Too big');
         expect(out).toContain('~/.kaaga/failed/');
-
         // Told once; never sent again.
         const again = await runHook('start', { session_id: 's3', cwd: project, source: 'startup' }, env, t(70));
         expect(again).not.toContain('could not log');
         expect(puts(calls)).toHaveLength(2);
-        expect(readFileSync(path.join(home, 'hook.log'), 'utf8')).toMatch(/gave up closing cc_s1 after 2 tries/);
+        expect(readFileSync(path.join(home, 'hook.log'), 'utf8')).toMatch(/gave up sending cc_s1 \(2026-11-27\) after 2 tries/);
     });
 
-    it('a refused close that the bare row fixes is logged, and nothing is kept in failed/', async () => {
+    it('a refused row that the bare row fixes is logged, and nothing is kept in failed/', async () => {
         const { env, calls, project } = setup((c) => (c.method === 'PUT' && c.body && 'titleIfNew' in c.body ? { status: 400, message: 'titleIfNew: Too big' } : undefined));
         await chat(env, project, 's1', 0, 6);
         await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
-        await runHook('start', { session_id: 's2', cwd: project, source: 'startup' }, env, t(60));
-        expect(puts(calls)).toHaveLength(2);
-        expect(puts(calls)[1]!.body).toMatchObject({ minutes: 8 });
-        expect(openFiles()).toEqual(['s2.json']);
+        expect(puts(calls).at(-1)!.body).toMatchObject({ minutes: 8 });
         expect(failedFiles()).toEqual([]);
-        expect(readFileSync(path.join(home, 'hook.log'), 'utf8')).toMatch(/closed cc_s1 on try 2 \(bare/);
+        expect(readFileSync(path.join(home, 'hook.log'), 'utf8')).toMatch(/sent cc_s1 \(2026-11-27\) on try 2 \(bare/);
     });
 
-    it('a server that is away is tried again at every start, never given up within 14 days', async () => {
+    it('a server that is away is tried again at every run, never given up within 14 days; back, it gets the whole day', async () => {
         let away = true;
         const { env, calls, project } = setup((c) => (c.method === 'PUT' && away ? 'away' : undefined));
         await chat(env, project, 's1', 0, 6);
         await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
         for (let i = 0; i < 4; i++) await runHook('start', { session_id: `o${i}`, cwd: project, source: 'startup' }, env, t(60 + i * 60));
         expect(openFiles()).toContain('s1.json');
-        expect(JSON.parse(readFileSync(path.join(home, 'open', 's1.json'), 'utf8')).failures).toBe(5);
         expect(failedFiles()).toEqual([]);
-        // Back: the full row (title and all), with the time it had.
+        // Back: the full row (title and all), with all its time.
         away = false;
         await runHook('start', { session_id: 'back', cwd: project, source: 'startup' }, env, t(400));
         const last = puts(calls).at(-1)!.body!;
         expect(last).toMatchObject({ minutes: 8, endedAt: t(8).toISOString() });
         expect(last).toHaveProperty('titleIfNew');
-        expect(openFiles()).not.toContain('s1.json');
     }, 30_000);
 
-    it('a chat that goes on after a failed close is logged to its last stamp, not to the end the failure kept', async () => {
-        let away = true;
-        const { env, calls, project } = setup((c) => (c.method === 'PUT' && away ? 'away' : undefined));
+    it('a server older than this hook (it refuses the new fields) is waited for, never given up', async () => {
+        let old = true;
+        const { env, calls, project } = setup((c) => (c.method === 'PUT' && old && c.body && 'spans' in c.body ? { status: 400, message: 'Unrecognized keys: "spans", "localDay", "tz"' } : undefined));
         await chat(env, project, 's1', 0, 6);
-        // A sweep fails (the window looked idle), and the chat goes on in the same window.
-        await runHook('start', { session_id: 'other', cwd: project, source: 'startup' }, env, t(40));
-        expect(JSON.parse(readFileSync(path.join(home, 'open', 's1.json'), 'utf8')).endedAt).toBe(t(6).toISOString());
-        for (let m = 42; m <= 50; m += 2) await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'And the next part of it' }, env, t(m));
-        away = false;
-        await runHook('start', { session_id: 'later', cwd: project, source: 'startup' }, env, t(120));
-        const last = puts(calls).at(-1)!.body!;
-        expect(last['endedAt']).toBe(t(50).toISOString());
-        // 6 minutes, the 5-minute gap cap across the pause, then 8.
-        expect(last['minutes']).toBe(6 + 5 + 8);
-    }, 30_000);
+        await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
+        await runHook('start', { session_id: 's2', cwd: project, source: 'startup' }, env, t(30));
+        expect(failedFiles()).toEqual([]);
+        old = false;
+        await runHook('start', { session_id: 's3', cwd: project, source: 'startup' }, env, t(40));
+        expect(puts(calls).at(-1)!.body).toMatchObject({ minutes: 8 });
+        expect(puts(calls).at(-1)!.body).toHaveProperty('titleIfNew');
+    });
 
-    it('time after a logged close that kept the file for its words goes in a part of its own, not lost', async () => {
+    it('time after a 0.5.x close that kept the file for its words goes in a part of its own, not lost', async () => {
         const { env, calls, project } = setup(() => undefined);
-        await chat(env, project, 's1', 0, 6);
-        // What a close leaves when its words could not all be sent: the line logged, the file kept for the words.
-        const file = path.join(home, 'open', 's1.json');
-        writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), logged: true, endedAt: t(8).toISOString() }));
+        // What a 0.5.x close left when its words could not all be sent: the line logged, the file kept for the words.
+        mkdirSync(path.join(home, 'open'), { recursive: true });
+        writeFileSync(
+            path.join(home, 'open', 's1.json'),
+            JSON.stringify({ key: 'cc_s1', sessionId: 's1', cwd: project, project: 'proj', startedAt: t(0).toISOString(), stamps: [t(0).toISOString(), t(6).toISOString()], prompts: 3, heads: [], logged: true, endedAt: t(8).toISOString() })
+        );
         for (let m = 40; m <= 50; m += 2) await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'Next part of the work please' }, env, t(m));
         await runHook('end', { session_id: 's1', cwd: project }, env, t(52));
         const put = calls.filter((c) => c.method === 'PUT').at(-1)!;
@@ -169,13 +163,71 @@ describe('the hook when the server refuses or is away (ECOSYSTEM_AUDIT_PLAN)', (
         expect(put.body).toMatchObject({ minutes: 12, startedAt: t(40).toISOString() });
     }, 60_000);
 
+    it('a 0.5.x chat file (its stamps inside, a failed close) is moved to the new files and sent in full', async () => {
+        const { env, calls, project } = setup(() => undefined);
+        mkdirSync(path.join(home, 'open'), { recursive: true });
+        const stamps = [0, 2, 4, 6, 40, 42].map((m) => t(m).toISOString());
+        writeFileSync(
+            path.join(home, 'open', 'old.json'),
+            JSON.stringify({ key: 'cc_old', sessionId: 'old', cwd: project, project: 'proj', startedAt: stamps[0], stamps, prompts: 5, heads: [], endedAt: t(6).toISOString(), failures: 3 })
+        );
+        await runHook('start', { session_id: 'new', cwd: project, source: 'startup' }, env, t(60));
+        const put = puts(calls, 'cc_old').at(-1)!;
+        // Stamps without a kind count the old way: every gap at most 5 minutes (2+2+2+5+2).
+        expect(put.body).toMatchObject({ minutes: 13, endedAt: t(42).toISOString() });
+        expect(JSON.parse(readFileSync(path.join(home, 'open', 'old.json'), 'utf8')).stamps).toBeUndefined();
+    });
+
     it('a refused brief (a token without read) is told to the agent once a day; the time is still kept', async () => {
         const { env, project } = setup((c) => (c.url.includes('/api/brief') ? { status: 403, message: 'This token cannot read' } : undefined));
         const first = await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, t(0));
         expect(first).toContain('Kaaga’s brief could not load'.replace('’', "'"));
         expect(first).toContain('HTTP 403');
         const second = await runHook('start', { session_id: 's2', cwd: project, source: 'startup' }, env, t(30));
-        expect(second).toBe('');
+        expect(second).not.toContain('could not load');
+        // TIME_TRUTH_PLAN stage 1: the key is told whether or not the brief loads.
+        expect(second).toContain('key cc_s2');
         expect(openFiles().sort()).toEqual(['s1.json', 's2.json']);
+    });
+});
+
+describe('the start brief (TIME_TRUTH_PLAN stage 1)', () => {
+    it('waits longer than the old 3 s for a slow brief, and names the key with it', async () => {
+        const { env, calls, project } = setup(() => undefined);
+        const real = globalThis.fetch;
+        // The brief answers after 3.5 s (production took ~4.4 s on 12-04; the hook used to give up at 3 s, twice).
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+            if (String(url).includes('/api/brief')) await new Promise((r) => setTimeout(r, 3500));
+            return real(url, init);
+        });
+        const out = await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, t(0));
+        expect(out).toContain('key cc_s1');
+        expect(out).toContain('Where the user stands:');
+        expect(calls.filter((c) => c.url.includes('/api/brief'))).toHaveLength(1);
+    }, 30_000);
+
+    it('a brief that never answers is asked once, and the key is still told', async () => {
+        const { env, calls, project } = setup((c) => (c.url.includes('/api/brief') ? 'away' : undefined));
+        const out = await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, t(0));
+        expect(out).toContain('key cc_s1');
+        expect(out).not.toContain('Where the user stands:');
+        expect(calls.filter((c) => c.url.includes('/api/brief'))).toHaveLength(1);
+        expect(readFileSync(path.join(home, 'hook.log'), 'utf8')).toMatch(/brief: /);
+    });
+
+    it('two workers at once: one sends, the other leaves at the lock', async () => {
+        const { env, calls, project } = setup(() => undefined);
+        await chat(env, project, 's1', 0, 6);
+        const before = puts(calls).length;
+        const { runSync, loadHookConfig } = await import('../../src/hook.js');
+        const { KaagaApi } = await import('../../src/api.js');
+        const api = new KaagaApi({ baseUrl: 'http://kaaga.test', token: `rcl_${'a'.repeat(43)}`, agentName: 'test', timeoutMs: 3000 });
+        // The chat's time grew since the last send: one of the two workers sends it once.
+        await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'one more' }, env, t(9));
+        const config = loadHookConfig(env)!;
+        const ran = await Promise.all([runSync(api, config, env, t(20)), runSync(api, config, env, t(20))]);
+        expect(ran.filter(Boolean)).toHaveLength(1);
+        expect(puts(calls).length).toBe(before + 1);
+        expect(existsSync(path.join(home, 'open', '.sync.lock'))).toBe(false);
     });
 });
