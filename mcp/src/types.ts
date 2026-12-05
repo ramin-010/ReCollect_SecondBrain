@@ -221,6 +221,8 @@ export interface TopicStatus {
     total: number;
     repeats?: boolean;
     stopped?: boolean;
+    /** REVISION_SCHEDULE_PLAN §11 (A3): a schedule other than the standard 1, 3, 7, 21, in words. */
+    scheduleText?: string;
 }
 
 /** A due / done revision on Home (RevisionItem). */

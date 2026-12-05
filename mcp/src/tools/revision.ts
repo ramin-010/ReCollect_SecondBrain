@@ -2,17 +2,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ToolError, orNotFound } from '../errors.js';
-import { cycleText, nameList, plural, quote, revisionLine, withUndo } from '../format.js';
+import { comingDays, cycleText, nameList, plural, quote, revisionLine, withUndo } from '../format.js';
 import { zDocId, zSubjectName } from '../schemas.js';
 import { afterSubject, findSubject, listSubjects, resolveSubject } from '../subjects.js';
 import { ADDS, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import type { ChainRevision, RevisionItem, Today, TopicByDoc, TopicCreated } from '../types.js';
 
-const reviewDays = (chain: readonly ChainRevision[]): string =>
-    chain
-        .filter((r) => r.status === 'pending')
-        .map((r) => r.scheduledFor)
-        .join(', ') || 'none pending';
+/** REVISION_SCHEDULE_PLAN §11 (A4): "next <day>, then repeating" for a repeating schedule. */
+const reviewDays = (chain: readonly ChainRevision[]): string => comingDays(chain);
 
 function dueText(t: Today): string {
     const plannedIds = new Set(t.plan.planned.map((r) => r._id));
@@ -97,19 +94,26 @@ export function registerRevisionTools(server: McpServer, ctx: ToolContext): void
                 if (current && !wanted) note = ` It stays under ${current.name} (agents can't move docs between subjects).`;
             }
             const title = quote(topic.title, 100);
+            // REVISION_SCHEDULE_PLAN §11 (A3): the schedule it runs on, in words, when it isn't the standard.
+            const onSchedule = status.scheduleText && status.scheduleText !== '1, 3, 7 and 21 days' ? ` (${status.scheduleText})` : '';
             switch (nextAction.kind) {
                 case 'start': {
                     const started = await api.post<{ chain: ChainRevision[] }>('/api/revisions/start', { topicId: topic._id });
                     return withUndo(`Scheduled ${title} for revision: reviews on ${reviewDays(started.chain)}.${note}`, started);
                 }
-                case 'completed':
-                    return nextAction.stopped
-                        ? `${title}'s reviews were stopped; set_revision_schedule starts them again. Nothing changed.${note}`
-                        : `${title} has finished all its reviews (mastered). Nothing changed.${note}`;
+                case 'completed': {
+                    // REVISION_SCHEDULE_PLAN §11 (A1, N3): a stopped doc starts again, on the schedule it had.
+                    if (nextAction.stopped) {
+                        const again = await api.post<{ chain: ChainRevision[]; resumed?: boolean; scheduleText?: string }>('/api/revisions/start', { topicId: topic._id, resume: true });
+                        const which = again.scheduleText ? ` (${again.resumed === false ? 'their usual schedule' : 'the schedule it had'}: ${again.scheduleText})` : '';
+                        return withUndo(`Started revising ${title} again${which}: reviews on ${reviewDays(again.chain)}.${note}`, again);
+                    }
+                    return `${title} has finished all its reviews (mastered). Nothing changed; set_revision_schedule revises it again.${note}`;
+                }
                 case 'due':
-                    return `${title} is already scheduled and due now (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}, ${nextAction.next.scheduledFor}). Nothing changed.${note}`;
+                    return `${title} is already scheduled${onSchedule} and due now (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}, ${nextAction.next.scheduledFor}). Nothing changed.${note}`;
                 default:
-                    return `${title} is already scheduled: next review ${nextAction.next.scheduledFor} (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}). Nothing changed.${note}`;
+                    return `${title} is already scheduled${onSchedule}: next review ${nextAction.next.scheduledFor} (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}). Nothing changed.${note}`;
             }
         }
     );

@@ -6,10 +6,10 @@ import { z } from 'zod';
 import { ApiError } from '../api.js';
 import { ToolError } from '../errors.js';
 import { KIND_WORDS, kindOfWord } from '../folders.js';
-import { dayOf, plural, quietly, quote, withUndo } from '../format.js';
+import { comingDays, dayOf, plural, quietly, quote, withUndo } from '../format.js';
 import { userTimeZone } from '../timezone.js';
 import type { DocTree, DocTreeNode, DocUpdated, TopicByDoc, TopicCreated } from '../types.js';
-import { parseScheduleText, SCHEDULE_FORMS } from '../schedule.js';
+import { parseScheduleText, SAME, SCHEDULE_FORMS, type ScheduleRule } from '../schedule.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import { zKindWord } from './folders.js';
@@ -52,6 +52,25 @@ interface Settings {
     nudgeTime: string;
     agentProfile: string | null;
     timezone: string;
+    /** REVISION_SCHEDULE_PLAN §11 (A3): the default schedule in words (an older server: absent). */
+    revisionScheduleText?: string;
+}
+
+/** A note on revision (GET /api/captures/:id/revision). */
+interface NoteRevision {
+    title: string;
+    next: { scheduledFor: string; cycleNumber: number; cycles: number | null } | null;
+    done: number;
+    schedule: ScheduleRule;
+    scheduleText: string;
+}
+
+/** Exactly one of docId and noteId (REVISION_SCHEDULE_PLAN §11, B3: a note on revision is stopped or changed too). */
+function oneItem(docId: string | undefined, noteId: string | undefined): { docId: string } | { noteId: string } {
+    if (docId && noteId) throw new ToolError('Send docId or noteId, not both.');
+    if (docId) return { docId };
+    if (noteId) return { noteId };
+    throw new ToolError('Send docId (a doc) or noteId (a note on revision: list_due shows "note <id>").');
 }
 
 interface Reminder {
@@ -131,6 +150,7 @@ function settingsText(s: Settings): string {
         `Morning email: ${s.nudgeEmailEnabled ? `on, at ${s.nudgeTime}` : 'off'}`,
         `Time zone: ${s.timezone} (agents can't change it)`,
         `Profile for agents: ${s.agentProfile ? quote(s.agentProfile, 300) : 'none'}`,
+        ...(s.revisionScheduleText ? [`Default revision schedule: ${s.revisionScheduleText}`] : []),
     ].join('\n');
 }
 
@@ -316,23 +336,37 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         {
             title: 'Set a revision schedule',
             description:
-                `Choose a doc's review schedule: start it, or change the coming reviews (done ones stay). schedule: ${SCHEDULE_FORMS}. ` +
+                `Choose the review schedule of a doc or of a note on revision: start it (again), or change the coming reviews (done ones stay). schedule: ${SCHEDULE_FORMS}. ` +
                 'A page inside a lesson gets its own schedule under that lesson\'s subject. pages "join" moves pages inside that have their own schedule into this one.',
             input: {
-                docId: zDocId,
+                docId: zDocId.optional(),
+                noteId: zId('note').optional().describe('A note on revision instead of a doc (list_due shows "note <id>").'),
                 schedule: z.string().trim().min(1).max(200).describe('The schedule as one line (see the forms above).'),
                 pages: z.enum(['keep', 'join']).optional().describe('Pages inside with their own schedule: keep it (default) or revise them with this doc.'),
             },
             annotations: CHANGES,
         },
-        async ({ docId, schedule, pages }) => {
-            const rule = parseScheduleText(schedule);
+        async ({ docId: docIdIn, noteId, schedule, pages }) => {
+            const which = oneItem(docIdIn, noteId);
+            const parsed = parseScheduleText(schedule);
+            const rule = parsed === SAME ? null : parsed;
+            const resume = parsed === SAME;
+            const days = comingDays;
+            // A note: start it (again) or change its coming reviews.
+            if ('noteId' in which) {
+                const note = await api.get<NoteRevision>(`/api/captures/${encodeURIComponent(which.noteId)}/revision`);
+                const target = { captureId: which.noteId };
+                const title = quote(note.title, 100);
+                if (!note.next) {
+                    const started = await api.post<{ chain: ChainRevision[]; scheduleText?: string }>('/api/revisions/start', { ...target, ...(rule ? { schedule: rule } : {}), ...(resume ? { resume: true } : {}) });
+                    return withUndo(`Revising the note ${title}${started.scheduleText ? ` (${started.scheduleText})` : ''}: reviews on ${days(started.chain)}.`, started);
+                }
+                if (!rule) throw new ToolError(`The note ${title} is already on revision (${note.scheduleText}). Name the new schedule: ${SCHEDULE_FORMS}.`);
+                const changed = await api.put<{ chain: ChainRevision[] }>('/api/revisions/schedule', { ...target, schedule: rule });
+                return withUndo(`Changed the note ${title}'s schedule: coming reviews on ${days(changed.chain)} (done ones stay).`, changed);
+            }
+            const docId = which.docId;
             const status = await api.get<TopicByDoc>(`/api/topics/by-doc/${encodeURIComponent(docId)}`);
-            const days = (chain: readonly ChainRevision[]) => {
-                const pending = chain.filter((r) => r.status === 'pending');
-                if (pending.length === 1 && pending[0]!.cycles === null) return `next ${pending[0]!.scheduledFor}, then repeating`;
-                return pending.map((r) => r.scheduledFor).join(', ') || 'none pending';
-            };
             const joinedText = (joined?: Array<{ title: string }>) => (joined?.length ? ` ${plural(joined.length, 'page')} inside now revised with it (${joined.map((j) => quote(j.title, 40)).join(', ')}).` : '');
             if (!status.topic) {
                 if (!status.lesson) throw new ToolError("This doc isn't filed under a subject yet: schedule_revision with a subject files it, then set_revision_schedule chooses its days.");
@@ -349,10 +383,15 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
             const title = quote(status.topic.title, 100);
             const pendingNow = status.chain.some((r) => r.status === 'pending');
             if (!pendingNow) {
-                const started = await api.post<{ chain: ChainRevision[]; joined?: Array<{ title: string }> }>('/api/revisions/start', { ...target, ...(rule ? { schedule: rule } : {}), ...(pages ? { pages } : {}) });
-                return withUndo(`Scheduled ${title}: reviews on ${days(started.chain)}.${joinedText(started.joined)}`, started);
+                const started = await api.post<{ chain: ChainRevision[]; joined?: Array<{ title: string }>; scheduleText?: string }>('/api/revisions/start', {
+                    ...target,
+                    ...(rule ? { schedule: rule } : {}),
+                    ...(resume ? { resume: true } : {}),
+                    ...(pages ? { pages } : {}),
+                });
+                return withUndo(`Scheduled ${title}${started.scheduleText ? ` (${started.scheduleText})` : ''}: reviews on ${days(started.chain)}.${joinedText(started.joined)}`, started);
             }
-            if (!rule) throw new ToolError(`${title} is already scheduled; "default" only starts a schedule. Name the new schedule: ${SCHEDULE_FORMS}.`);
+            if (!rule) throw new ToolError(`${title} is already scheduled${status.scheduleText ? ` (${status.scheduleText})` : ''}; "default" and "same" only start a schedule. Name the new schedule: ${SCHEDULE_FORMS}.`);
             const changed = await api.put<{ chain: ChainRevision[] }>('/api/revisions/schedule', { ...target, schedule: rule });
             return withUndo(`Changed ${title}'s schedule: coming reviews on ${days(changed.chain)} (done ones stay).`, changed);
         }
@@ -363,13 +402,24 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         ctx,
         'stop_revision',
         {
-            title: 'Stop revising a doc',
-            description: 'Take a doc off spaced revision: its coming reviews go; reviews already done stay as its history. Undo on Home puts them back. One review on another day instead: move_revision.',
-            input: { docId: zDocId },
+            title: 'Stop revising a doc or a note',
+            description:
+                'Stop or cancel the reviews of a doc or of a note on revision (a repeating schedule ends only this way): its coming reviews go; reviews already done stay as its history. Undo on Home puts them back. One review on another day instead: move_revision.',
+            input: {
+                docId: zDocId.optional(),
+                noteId: zId('note').optional().describe('A note on revision instead of a doc (list_due shows "note <id>").'),
+            },
             annotations: CHANGES,
         },
-        async ({ docId }) => {
-            const r = await api.post<{ docId: string; title: string; removed: number; kept: number; editId: string }>(`/api/agent/docs/${encodeURIComponent(docId)}/stop-revision`, {});
+        async ({ docId, noteId }) => {
+            const which = oneItem(docId, noteId);
+            if ('noteId' in which) {
+                const note = await api.get<NoteRevision>(`/api/captures/${encodeURIComponent(which.noteId)}/revision`);
+                if (!note.next) return `The note ${quote(note.title)} has no coming reviews: nothing to stop.`;
+                const r = await api.post<{ removed: number; kept: number; editId?: string }>('/api/revisions/stop', { captureId: which.noteId });
+                return withUndo(`Stopped revising the note ${quote(note.title)} (${note.scheduleText}): ${plural(r.removed, 'coming review')} removed${r.kept ? `, ${plural(r.kept, 'done review')} kept` : ''}.`, r);
+            }
+            const r = await api.post<{ docId: string; title: string; removed: number; kept: number; editId: string }>(`/api/agent/docs/${encodeURIComponent(which.docId)}/stop-revision`, {});
             return withUndo(`Stopped revising ${quote(r.title)}: ${plural(r.removed, 'coming review')} removed${r.kept ? `, ${plural(r.kept, 'done review')} kept` : ''}.`, r);
         }
     );
@@ -395,10 +445,17 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
                 nudgeEmailEnabled: z.boolean().optional(),
                 nudgeTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
                 agentProfile: z.string().max(600).nullable().optional(),
+                revisionSchedule: z.string().trim().min(1).max(200).optional().describe('Their default revision schedule, as set_revision_schedule writes it (no set days); "default" puts back 1, 3, 7, 21.'),
             },
             annotations: CHANGES,
         },
-        async (patch) => {
+        async ({ revisionSchedule, ...rest }) => {
+            const patch: Record<string, unknown> = { ...rest };
+            if (revisionSchedule !== undefined) {
+                const rule = parseScheduleText(revisionSchedule);
+                if (rule === SAME) throw new ToolError('"same" starts a stopped schedule; a default is a schedule: "1,3,7,21", "weekly:mon", "monthly:15", "every:14" or "default".');
+                patch['revisionSchedule'] = rule;
+            }
             if (Object.values(patch).every((v) => v === undefined)) throw new ToolError('Send at least one setting.');
             const settings = await api.patch<Settings>('/api/learning/settings', patch);
             return withUndo(`Changed.\n${settingsText(settings)}`, settings);

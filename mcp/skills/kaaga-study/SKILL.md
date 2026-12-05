@@ -41,7 +41,7 @@ checkpoint { key, topicId, title: "Cache invalidation and stampedes",
 
 Ask once per part. Never ask them to restate something already saved. When their profile asks for help with their writing, point out at most three fixes on their answer, here in the chat, each with a one-line reason.
 
-A lesson may have pages inside it (`read_doc` lists them; `get_doc_tree` with `content: true` reads them all at once). The pages are revised with their lesson: no schedule or subject of their own. A note goes on the page being studied (`add_note` with that page's `docId`): it stays with the lesson and remembers its page.
+A lesson may have pages inside it (`read_doc` lists them; `get_doc_tree` with `content: true` reads them all at once). The pages are revised with their lesson, unless one has its own schedule (`set_revision_schedule` gives a page one). A note goes on the page being studied (`add_note` with that page's `docId`): it stays with the lesson and remembers its page.
 
 ## 3. Keeping what made it click
 
@@ -60,7 +60,7 @@ Notes are theirs to shape through you: "tidy my notes", "merge these two", "drop
 A lesson is complete when they pass its checklist without notes and a final quiz. Then:
 1. No doc yet (you taught it in the chat)? Write its note first with the **kaaga-notes** skill: `create_doc { title, markdown, topicId }` for a topic planned on their path.
 2. `set_revision_card { docId, markdown }`: 5–10 key points in their wording, the one diagram that carries the lesson, 4–8 check-yourself questions as toggles (from the lesson's own questions and their weak spots). Each review opens this card first.
-3. Ask once: "Start revising it?" On yes: `schedule_revision`, then `checkpoint { key, topicStatus: "done", nextStep: "<the next topic's first step>" }`. Reviews come back after 1, 3, 7 and 21 days.
+3. Ask once: "Start revising it?" On yes: `schedule_revision`, then `checkpoint { key, topicStatus: "done", nextStep: "<the next topic's first step>" }`. Reviews come back on the days of their schedule (1, 3, 7 and 21 days unless they chose others; `set_revision_schedule` changes it, `stop_revision` stops it).
 4. Say what comes next on the path (`get_path`). If the course needs a topic that isn't planned, `plan_topics` adds it where it belongs.
 
 ## 3c. A review in the chat

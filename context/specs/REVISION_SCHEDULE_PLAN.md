@@ -350,3 +350,122 @@ Full backend suite at stage 4: only the three failures known before this work (`
 - Seen, not changed: at 1366 the settings sheet stays lit beside its schedule dialog (the dialog is on top and works).
 
 **Left for him:** his look at the screens (the Start dialog first), R4, and the override's words. The paid Recall check (a 6-review and a repeating item, about $0.05) waits for his yes.
+
+## 11. Review after the build (12-05 evening, Fable) and what to build next
+
+A read of the code, no tests run. B1-B4, B7, A1-A6 and the stop paths were read by Fable in the files named. **B5, B6, B8, B9 and the wrong words come from an Opus sweep and were not opened by Fable: Opus confirms each in the code before changing it** (a finding that doesn't hold is dropped and said in As built).
+
+### 11.1 How it is built (short)
+
+- **One engine, rows that say their kind.** `revisionSchedule.ts` turns a rule into rows; `revisions.ts` works on rows only (`intervalDays > 0` spaced, `0` a set date or repeating, `cycles === null` repeating). Old chains read the same as before (cycles 4, null schedule = 1, 3, 7, 21).
+- **It fits the rest.** Today, the plan, the streak, Recall, nudges, the brief, the export, the phone pages and the Android pictures read reviews through the same rows and say "review N of M" or "review N"; the sweep found them clean.
+- **Stopping** deletes the coming rows and keeps done ones; the answer carries the rows, so Undo (the app's toast, an agent's `undo_edit`, Home's From your agent) puts them back. A repeating schedule ends only this way. `Topic.schedule` is kept after a stop.
+- **Agents** (any chat and Ask Kaaga) reach `set_revision_schedule`, `stop_revision`, `move_revision`, `uncomplete_revision` through `find_tools` / `use_tool`; Ask Kaaga lists them. Each write is logged with an Undo.
+
+### 11.2 Findings
+
+**Wrong behaviour**
+- **B1 (checked twice). Home says "Mastered" on every review done today after a reload.** `TodaySlip.tsx:47,104-113` shows Mastered when it has no next day; the server fills `thenDay` only for pending rows (`revisions.service.ts:257`), and the store's `nextDue` lives until reload. Its label still says "all four reviews done".
+- **B2 (checked twice). A stopped doc reads "Mastered" in the Docs library and on a path.** `StatusCell.tsx:22-28` never reads `status.stopped`.
+- **B3. A note on revision can't be stopped or changed anywhere.** The app calls stop/change only for a doc (`DocProperties.tsx`); `stop_revision` and `set_revision_schedule` take only `docId`; the Pocket lists only notes with nothing coming. A Ctrl K note on a repeating schedule never ends. The server already takes `captureId` on start, schedule, stop and restore.
+- **B4. Stop and Change live only in the doc page's timeline.** Not on the row where a review is due (Home, the phone's Today).
+- **B5. Undo of an agent's restart leaves the done reviews changed.** A start rewrites the done rows' `cycles` and `Topic.schedule` (`revisions.service.ts:235,249`); the undo record holds only the new rows (`learningEdits.ts:119`, `agentEdits.service.ts:489`). A mastered doc restarted then undone reads "stopped".
+- **B6. Rows of two plans shift each other.** After Revise again or Change schedule, unticking and reticking the last old review moves the new plan's reviews by `interval − interval` of different plans, into the past (`revisions.ts:257,347`).
+- **B7. `cycles: rows[0]?.cycles ?? 4`** (`revisions.service.ts:418`) turns a repeating chain's null into 4 in the undo record of a change.
+- **B8. Undo of an agent's move on a set-dates chain** puts back only the moved review; the ones the order rule pushed stay pushed (`agentEdits.service.ts:214-221`).
+- **B9. A repeating or restarted chain sinks in Today's plan** (`plan.ts:140` sorts by `cycleNumber`, which only grows), and its first review is timed as a late one (`plan.ts:52`).
+
+**An agent is sent the wrong way**
+- **A1.** `get_path` says a stopped doc "(schedule_revision starts it again)" (`context.ts:113`), and `schedule_revision` then answers "Nothing changed" (`revision.ts:106`). On the web door `schedule_revision` is the listed one, so "start revising X again" takes two extra calls.
+- **A2.** After a stop nothing restarts a doc on the schedule it had: `"default"` is the user's default.
+- **A3.** An agent can't read a doc's schedule in words (`scheduleText` arrives, nothing prints it) nor the user's default (`get_settings`), and can't set the default (`update_settings`).
+- **A4.** `reviewDays` (`revision.ts:11`) prints one date for a repeating start, without "then repeating".
+- **A5.** No find-query says "cancel" for reviews, restarts a stopped schedule, or names a note.
+- **A6.** There is no way to skip one review of a repeating or set-dates schedule without counting it done (move works; skip doesn't exist).
+
+**Wrong words**
+- **W1.** `TodaySlip.tsx:110` "all four reviews done"; `:565` "tomorrow, then in 3, 7 and 21 days" (ignores his default).
+- **W2.** `mcp/skills/kaaga-study/SKILL.md:63` "after 1, 3, 7 and 21 days"; `:44` "no schedule or subject of their own" (wrong since R1). `mcp/README.md:126`. `find-queries.json:110` "the 1-3-7-21 schedule".
+- **W3.** `revision.ts:108` a mastered doc: no word that `set_revision_schedule` revises it again.
+- Left on purpose: the landing page's story (plan §6.5); unmounted components (`RevisionsDue`, `DocRevisionButton`, `ProgressCard`) and the mock; comments. The published 0.5.2 still sends the old instruction sentence until 0.6.0 is published.
+
+**Left as it is (say if you want it changed):** a set date that passes undone stays overdue beside the next date (the list shows the earliest only); a break for everything is Settings' busy-until, not a pause per doc.
+
+### 11.3 Decisions for this round (Fable's; his to flip)
+
+- **N1.** A review's row is where its schedule is handled: the Move dialog (Home's calendar button, the timeline's "Move review…") gains two quiet lines under the calendar: "Change schedule…" and "Stop revising". Same dialog for a doc and a note. The doc's timeline keeps its own two.
+- **N2.** A note's edit dialog shows one line when the note is on revision: its schedule in words, with Change and Stop.
+- **N3.** "Start again" from an agent means the schedule it had (`Topic.schedule` / `Capture.schedule`); the user's default only when it never had one or its set days have passed.
+- **N4.** Done today shows "Next <day>" when a review is coming, "Mastered" only when the server says mastered, nothing otherwise (stopped).
+- **N5.** Skip one review (A6) is stage 4 and waits for his yes.
+
+### 11.4 Stages for Opus (each: build, its tests, then the next; commit only on his go)
+
+**Stage 1: the server (backend).**
+- B5: `logRevisionStart`'s undo record gains `before: { cycles: number | null, schedule: ScheduleRule }` read before the start (controller or `startItemRevisions` returns it); `agentEdits.service.ts` undo writes both back after deleting the new rows.
+- B6: a review moves only the later reviews of its own plan. Gap size can't tell plans apart (old 1, 3 then Revise again with 7, 21), so the engine's `Revision` gains an optional `createdAt` (`toEngineRevision` passes it) and, in `completeRevision` and the no-record branch of `uncompleteRevision`, a later row shifts only when it was created within a minute of the target's row (rows of one start or change are made in one transaction; a row without `createdAt` behaves as today). Check first that one transaction gives its rows one timestamp and that `putBack` keeps the stored one (it does: `createdAt` rides in `StoredRow`).
+- B7: `cycles: rows[0] ? rows[0].cycles : 4`.
+- B8: the move's agent undo stores every row the reschedule patched (`result.patches` with their days before) and puts all back while still pending.
+- B9: `plan.ts` orders and times by a rank, not the raw number: `rank = cycles === null ? 1 : cycleNumber` (a repeating review counts as a first one). `plan.service.ts:133,178` must then select `cycles`. A restarted spaced chain (numbers on from 5) keeps its raw number: left, and said in As built.
+- B1/N4: `comingExtras` also answers for done rows: `thenDay` = the item's earliest pending day (null if none) and `mastered: boolean` (`isMastered(chain)`); `serializeRevisionItem` and `serializePlanItem` pass `mastered` on done-today items.
+- A2/N3: `POST /api/revisions/start` takes `resume: true` (ignored when `schedule` is sent): the rule is `itemRule`; if `planFor` throws BAD_SCHEDULE (set days all passed) it falls back to the default and the answer says `resumed: false`.
+- A3: `GET /api/topics/by-doc` already sends `scheduleText`; `GET /api/learning/settings` already sends the default with its text (check; add if missing). No new route.
+- Tests (extend `tests/unit/learning/revisions.test.ts`, `tests/integration/revision-schedules.test.ts`): restart then agent undo leaves cycles and schedule as before (mastered stays mastered; repeating stays null); retick of the last old review moves no new row in both cases: 1, 3, 7, 21 then Revise again with the same, and 1, 3 then Revise again with 7, 21 (the second fails under a gap-size guard); change-undo on a repeating chain keeps null; move-undo on set dates restores pushed rows; a weekly review outranks a higher-numbered spaced one of the same lateness; done-today item carries `thenDay` and `mastered`; `resume` uses the kept rule, and the default after passed dates.
+
+**Stage 2: the app (recollect), DESIGN_RULES, light and dark, 1536 and 390.**
+- B1/N4, W1: `TodaySlip` stamp from `thenDay` / `mastered` (label "Mastered: every review done"); the empty state's sentence says "It comes back on the days of your schedule (1, 3, 7 and 21 days unless you change it in Settings)."; the phone's Today row the same rule.
+- B2: `StatusCell` shows "Stopped" (quiet, no check icon) when `status.stopped`.
+- B3/B4/N1: `RescheduleDialog` (and `MoveCalendar`'s host in the timeline is unchanged) gets "Change schedule…" (opens `ScheduleDialog`, `allowDates`, initial = the item's rule) and "Stop revising" (the same confirm and Undo toast as `DocProperties.stop`), for `{ topicId }` or `{ captureId }`. The revision item needs `schedule` (rule) and `scheduleText`: add both to `serializeRevisionItem` for pending rows (from `comingExtras`' rule map, no new read).
+- N2: `EditCaptureDialog` shows "Revision · <scheduleText> · Change · Stop" when the note has a coming review (the capture's GET or the opener passes it).
+- Checks: tsc, eslint on changed files; a flow script beside `revision-schedules-flows.mjs`: stop a repeating note from Home and Undo; change a doc's schedule from Home's Move dialog; reload after a done review shows "Next <day>", a stopped doc shows "Stopped" in the library. Screens from 947.
+
+**Stage 3: MCP (rides in 0.6.0, not yet published).**
+- B3: `stop_revision` and `set_revision_schedule` take `docId` or `noteId` (exactly one; `noteId` → `{ captureId }` on the app's routes; a note stop goes through `POST /api/revisions/stop`, which logs with Undo). Texts name the note by its title.
+- A1/A2/N3: `schedule_revision` on a stopped doc starts it again (`resume: true`) and says which schedule; on a mastered doc it stays "Nothing changed" and adds "set_revision_schedule revises it again". `set_revision_schedule` takes `"same"` (the schedule it had). `context.ts:113` stays true.
+- A3: `get_settings` prints "Default revision schedule: …"; `update_settings` takes `revisionSchedule` (the same one-line forms, no set days); `get_path`'s topic line and `schedule_revision`'s "already scheduled" answers add the schedule in words when it isn't the standard.
+- A4: `reviewDays` uses `manage.ts`'s `days` (move it to `format.ts`).
+- A5, W2, W3: the three find-queries groups (cancel / restart / a note) in `find-queries.json`, cards' keywords ("cancel reviews", "start again", "resume"); SKILL.md and README lines; `:110`'s query reworded.
+- Guards: both size tests (`catalogue.test.ts`) must hold. Decided now so nothing waits: **`schedule_revision`'s listed description and parameters stay exactly as they are** (only what it does on a stopped doc changes); the manage tools aren't listed on the web or code door, so their texts are free. If a guard still fails, stop and say (a trim is Fable's call).
+- The tool test set: add to `backend/evals/tools.json` "stop revising my note on X", "cancel the reviews for X", "start revising X again" and "what schedule is X on"; run `scripts/eval-tools.ts --fake` (free). The paid run waits for his yes.
+- Tests: `npm.cmd test` in `mcp/` (unit for `"same"` and `noteId`, catalogue, find fixtures); rebuild `dist` and `dist-next`, restart the backend, one live call each through the stdio server on dev (stop a note, restart a stopped doc).
+
+**Stage 4 (only on his yes): skip one review.** `POST /api/revisions/:id/skip`: repeating → the row moves to the rule's next occurrence after the later of today and its day; set date → the row goes (kept for Undo) and the totals drop by one; spaced → 409 "Move it instead". No streak credit. MCP `skip_revision` (manage), Home's Move dialog gets "Skip this one". Tests for the three kinds and the undo.
+
+**What he reviews:** the Move dialog with its two new lines (a doc and a note), the note's edit dialog line, "Stopped" in the library, Done today after a reload. **Recovery:** every stage is additive (no migration); stage 3 is unpublished until he publishes 0.6.0.
+
+### 11.5 As built (12-05 evening, Opus, on his "opus go")
+
+Stages 1-3 built on dev; stage 4 (skip one review) waits for his yes. Nothing pushed or deployed. No migration.
+
+**Checked in the code first (the sweep's findings).** B5, B6, B8 and B9 hold as the sweep said; B7 holds (the `?? 4` only bites when no row comes back). The words found (W1-W3) were real.
+
+**Stage 1, the server (backend):**
+- B5: an agent's start records the done rows' total and the item's rule before it (`logRevisionStart`, `prior`); its Undo writes both back. A mastered doc restarted by an agent and taken back is mastered again.
+- B6: the engine's `Revision` carries `createdAt`; `samePlan` (made within a minute of each other) decides which later reviews a done, unticked or moved review shifts, and `thenDay` the same. Rows from before this change have it too (`toEngineRevision`), and rows of one start were made within 8 ms of each other on dev. A caller without it keeps the old behaviour.
+- B7: a change's Undo keeps a repeating total (null).
+- B8: an agent's move records the reviews it pushed (`pushed`); its Undo puts them back where they still sit on the pushed day.
+- B9: `planRank`: a repeating review ranks as a first one in Today's plan and the busy-day / spread orders (`plan.service` now selects `cycles`). A restarted spaced chain keeps its raw number (left).
+- B1: `comingExtras` answers done rows too: `thenDay` = the item's next coming review, `mastered`; pending rows carry `schedule` and `scheduleText`. Home's Done today (both lists) gets them.
+- N3: `POST /api/revisions/start { resume: true }`: the rule the item kept (a stop keeps it), else the default (never had one, or its set days have passed); the answer says `resumed` and `scheduleText`.
+- N2 (added for the app and MCP): `GET /api/captures/:id/revision`: a note's title, next review, done count, schedule and words (token route, `read`).
+- A3: topic statuses carry `scheduleText` for a non-standard schedule; agents may set the default schedule (`revisionSchedule` in `AGENT_SETTINGS`, with Undo).
+- Tests: `tests/integration/revision-schedule-fixes.test.ts` (10: each fix, including 1, 3 → 7, 21), `tests/unit/learning/revisionSchedule.test.ts` (+4: two plans, an older caller, `samePlan`, `planRank`). Revision suites 174/174; agent, manager, statuses suites green; typecheck 0.
+
+**Stage 2, the app (recollect):**
+- Home's Move dialog (a doc's or a note's review) says "Its schedule: …" under the month with **Change schedule…** and **Stop revising** (`MoveCalendar` `schedule` prop, `RescheduleDialog`, the new `components/learning/ScheduleActions.tsx` shared by both places: the change dialog, the stop confirm, the toast with Undo).
+- A note's edit dialog shows "Revision · next <day> · <schedule>" with the same two links when the note has a coming review (`EditCaptureDialog`).
+- Done today: "Next <day>" from the server, "Mastered" only when the server says so (label "Mastered: every review done"), nothing for a stopped one. The empty Revise list no longer promises 1, 3, 7, 21.
+- The library and a path say **Stopped** (quiet) for a stopped doc (`StatusCell`). A doc stopped before any review was done reads "Not scheduled", as before.
+- Flows run like a person: `recollect/tests/shots/revision-schedule-fixes-flows.mjs`, 10 server checks OK; screens 947-957 (the Move dialog dark/light 1536 and dark 390, the stop confirm and toast, the change dialog, the note's line and after its stop, Done today after a reload, the library's Stopped). The QA account's overdue sample lost a few reviews to the flows' Change step (each moved to the standard schedule from today).
+- tsc 0, eslint clean on the changed files.
+
+**Stage 3, MCP (rides in the unpublished 0.6.0):**
+- `stop_revision` and `set_revision_schedule` take `docId` or `noteId` (exactly one); a note goes through the app's routes (logged, Undo on Home). `list_due` names a note's id ("note <id>").
+- `"same"` (also "resume", "again") starts a stopped item on the schedule it had. `schedule_revision` on a stopped doc starts it again with `resume` and says which schedule; on a mastered doc it says `set_revision_schedule` revises it again.
+- `get_settings` prints the default schedule; `update_settings` takes `revisionSchedule` (one-line forms, no set days, not "same").
+- `get_path`'s topic line and `schedule_revision`'s "already scheduled" add a chosen schedule in words; `comingDays` (format.ts) says "then repeating" everywhere.
+- Cards: keywords for cancel / start again / how often; find queries: cancel (doc and note), start again, how often; `:110` reworded. SKILL.md (kaaga-study) and README lines fixed.
+- `schedule_revision`'s listed description and parameters are unchanged (web list 23,985 of 24,000).
+- Tests: mcp 371/372 (hook-words' first flow runs 5.7 s against its 5 s limit under the full suite's load; it passes alone, 8/8); the size guards hold. Tool-picking `--fake`: 0 wrong picks of 136 (three new cases F71-F73; the scripted stand-in can't fill ids, so its pass count says nothing); the paid run waits for his yes. Live on dev through the stdio build as the QA account: `stop_revision {noteId}` stopped a weekly note; `schedule_revision` started the stopped "Diagram flicker check" again on its 1, 3, 7, 21 (throwaway token revoked).
+
+**Left:** stage 4 (skip one review) on his yes; the paid picking run on his yes; a restarted spaced chain's raw cycle number in the plan's order.

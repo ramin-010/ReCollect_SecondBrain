@@ -105,7 +105,7 @@ describe('schedule_revision', () => {
             'GET /api/subjects': ok(subjects()),
         });
         const res = await h.call('schedule_revision', { docId: 'docA', subject: SYS.name });
-        expect(res.text).toBe('"Two pointers" has finished all its reviews (mastered). Nothing changed. It stays under DSA (agents can\'t move docs between subjects).');
+        expect(res.text).toBe('"Two pointers" has finished all its reviews (mastered). Nothing changed; set_revision_schedule revises it again. It stays under DSA (agents can\'t move docs between subjects).');
     });
 
     it('an unknown doc: a clear message instead of "Not found"', async () => {
@@ -148,10 +148,10 @@ describe('list_due', () => {
         expect((await h.call('list_due')).text).toBe('Nothing due on 2026-11-14.\nDone today: 1 revision.');
     });
 
-    it('a capture (note) has no doc', async () => {
+    it('a capture (note) has no doc: its note id (stop_revision and set_revision_schedule take it)', async () => {
         const note = revisionItem({ _id: 'revN', kind: 'capture', itemId: 'c1', title: 'A link', subject: null, docId: undefined });
         h = await connect({ 'GET /api/today': ok(today({ plan: { mode: 'normal', budgetMin: 25, estMinutes: 5, planned: [note], waitingCount: 0, doneToday: [] }, revisions: { totalDue: 1, overdue: [], dueToday: [note], doneToday: [] } })) });
-        expect((await h.call('list_due')).text).toContain('- A link · no subject · cycle 2/4 · due today · a note (no doc) · review revN');
+        expect((await h.call('list_due')).text).toContain('- A link · no subject · cycle 2/4 · due today · note c1 · review revN');
     });
 });
 

@@ -107,13 +107,24 @@ export function cycleText(cycleNumber: number, cycles?: number | null): string {
     return `cycle ${cycleNumber}/${cycles ?? REVISION_CYCLES}`;
 }
 
+/**
+ * The coming review days of a chain in words: the dates, or "next <day>, then repeating" for a repeating schedule
+ * (REVISION_SCHEDULE_PLAN §11, A4).
+ */
+export function comingDays(chain: ReadonlyArray<{ status: string; scheduledFor: string; cycles?: number | null }>): string {
+    const pending = chain.filter((r) => r.status === 'pending');
+    if (pending.length === 1 && pending[0]!.cycles === null) return `next ${pending[0]!.scheduledFor}, then repeating`;
+    return pending.map((r) => r.scheduledFor).join(', ') || 'none pending';
+}
+
 /** One due revision: title · subject · cycle · lateness · the doc to open. */
 export function revisionLine(item: RevisionItem, extra = ''): string {
     const parts = [item.title.trim() || 'Untitled', ...(item.inside ? [`in ${item.inside}`] : []), item.subject?.name ?? 'no subject', cycleText(item.cycleNumber, item.cycles)];
     const late = item.daysLate ?? 0;
     parts.push(late > 0 ? `${plural(late, 'day')} late` : 'due today');
     if (item.minutes) parts.push(`~${item.minutes} min`);
-    parts.push(item.kind === 'topic' ? (item.docId ? `doc ${item.docId}` : 'no doc') : 'a note (no doc)');
+    // REVISION_SCHEDULE_PLAN §11: a note's id, which stop_revision and set_revision_schedule take as noteId.
+    parts.push(item.kind === 'topic' ? (item.docId ? `doc ${item.docId}` : 'no doc') : `note ${item.itemId}`);
     // The review's own id: complete_revision and move_revision take it.
     parts.push(`review ${item._id}`);
     return `- ${extra}${parts.join(' · ')}`;

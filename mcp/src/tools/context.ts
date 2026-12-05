@@ -115,7 +115,9 @@ function topicLine(s: TopicStatus): string {
         default:
             state = 'not scheduled (schedule_revision starts it)';
     }
-    return `- ${s.title.trim() || 'Untitled'} · ${state} · ${s.docId ? `doc ${s.docId}` : 'no doc'}`;
+    // REVISION_SCHEDULE_PLAN §11 (A3): a schedule they chose, in words (the standard 1, 3, 7, 21 goes unsaid).
+    const schedule = s.scheduleText && s.state !== 'start' ? ` · on ${s.scheduleText}` : '';
+    return `- ${s.title.trim() || 'Untitled'} · ${state}${schedule} · ${s.docId ? `doc ${s.docId}` : 'no doc'}`;
 }
 
 function settingsText(settings: LearningSettings | null): string | null {
