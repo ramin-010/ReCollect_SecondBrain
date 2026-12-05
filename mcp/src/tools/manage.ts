@@ -8,7 +8,8 @@ import { ToolError } from '../errors.js';
 import { KIND_WORDS, kindOfWord } from '../folders.js';
 import { dayOf, plural, quietly, quote, withUndo } from '../format.js';
 import { userTimeZone } from '../timezone.js';
-import type { DocTree, DocTreeNode, DocUpdated } from '../types.js';
+import type { DocTree, DocTreeNode, DocUpdated, TopicByDoc, TopicCreated } from '../types.js';
+import { parseScheduleText, SCHEDULE_FORMS } from '../schedule.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import { zKindWord } from './folders.js';
@@ -40,6 +41,8 @@ interface ChainRevision {
     cycleNumber: number;
     scheduledFor: string;
     status: string;
+    /** REVISION_SCHEDULE_PLAN R7: null on a repeating schedule. */
+    cycles?: number | null;
 }
 
 interface Settings {
@@ -267,7 +270,7 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         async ({ revisionId }) => {
             const r = await api.post<{ item: { title: string; cycleNumber: number }; chain: ChainRevision[]; mastered: boolean }>(`/api/revisions/${revisionId}/complete`, {});
             const next = r.chain.find((c) => c.status === 'pending');
-            return withUndo(`Done: ${quote(r.item.title)}, review ${r.item.cycleNumber}. ${r.mastered ? 'All four reviews done: mastered.' : next ? `Next review ${next.scheduledFor}.` : ''}`.trim(), r);
+            return withUndo(`Done: ${quote(r.item.title)}, review ${r.item.cycleNumber}. ${r.mastered ? 'All its reviews done: mastered.' : next ? `Next review ${next.scheduledFor}.` : ''}`.trim(), r);
         }
     );
 
@@ -301,6 +304,57 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         async ({ revisionId }) => {
             const r = await api.post<{ revisionId: string; title: string; scheduledFor: string; editId: string }>(`/api/agent/revisions/${encodeURIComponent(revisionId)}/uncomplete`, {});
             return withUndo(`The review of ${quote(r.title)} is waiting again (due ${r.scheduledFor}).`, r);
+        }
+    );
+
+    // REVISION_SCHEDULE_PLAN §7: a schedule they choose (fewer reviews, set days, every week or month), for a doc or a
+    // page inside a lesson; on a scheduled doc it replaces the coming reviews (done ones stay). Undo on Home.
+    defineTool(
+        server,
+        ctx,
+        'set_revision_schedule',
+        {
+            title: 'Set a revision schedule',
+            description:
+                `Choose a doc's review schedule: start it, or change the coming reviews (done ones stay). schedule: ${SCHEDULE_FORMS}. ` +
+                'A page inside a lesson gets its own schedule under that lesson\'s subject. pages "join" moves pages inside that have their own schedule into this one.',
+            input: {
+                docId: zDocId,
+                schedule: z.string().trim().min(1).max(200).describe('The schedule as one line (see the forms above).'),
+                pages: z.enum(['keep', 'join']).optional().describe('Pages inside with their own schedule: keep it (default) or revise them with this doc.'),
+            },
+            annotations: CHANGES,
+        },
+        async ({ docId, schedule, pages }) => {
+            const rule = parseScheduleText(schedule);
+            const status = await api.get<TopicByDoc>(`/api/topics/by-doc/${encodeURIComponent(docId)}`);
+            const days = (chain: readonly ChainRevision[]) => {
+                const pending = chain.filter((r) => r.status === 'pending');
+                if (pending.length === 1 && pending[0]!.cycles === null) return `next ${pending[0]!.scheduledFor}, then repeating`;
+                return pending.map((r) => r.scheduledFor).join(', ') || 'none pending';
+            };
+            const joinedText = (joined?: Array<{ title: string }>) => (joined?.length ? ` ${plural(joined.length, 'page')} inside now revised with it (${joined.map((j) => quote(j.title, 40)).join(', ')}).` : '');
+            if (!status.topic) {
+                if (!status.lesson) throw new ToolError("This doc isn't filed under a subject yet: schedule_revision with a subject files it, then set_revision_schedule chooses its days.");
+                const made = await api.post<TopicCreated & { joined?: Array<{ title: string }> }>('/api/topics', {
+                    docId,
+                    subjectId: status.lesson.subjectId,
+                    startRevisions: true,
+                    ...(rule ? { schedule: rule } : {}),
+                    ...(pages ? { pages } : {}),
+                });
+                return withUndo(`Scheduled ${quote(made.topic.title, 100)} on its own (under ${status.lesson.subjectName}): reviews on ${days(made.chain)}.${joinedText(made.joined)}`, made);
+            }
+            const target = { topicId: status.topic._id };
+            const title = quote(status.topic.title, 100);
+            const pendingNow = status.chain.some((r) => r.status === 'pending');
+            if (!pendingNow) {
+                const started = await api.post<{ chain: ChainRevision[]; joined?: Array<{ title: string }> }>('/api/revisions/start', { ...target, ...(rule ? { schedule: rule } : {}), ...(pages ? { pages } : {}) });
+                return withUndo(`Scheduled ${title}: reviews on ${days(started.chain)}.${joinedText(started.joined)}`, started);
+            }
+            if (!rule) throw new ToolError(`${title} is already scheduled; "default" only starts a schedule. Name the new schedule: ${SCHEDULE_FORMS}.`);
+            const changed = await api.put<{ chain: ChainRevision[] }>('/api/revisions/schedule', { ...target, schedule: rule });
+            return withUndo(`Changed ${title}'s schedule: coming reviews on ${days(changed.chain)} (done ones stay).`, changed);
         }
     );
 

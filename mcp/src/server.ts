@@ -68,7 +68,7 @@ export const GLOSSARY =
 
 /** Claude Code's instructions (the `code` set) and Ask AI's (`all`). */
 export const INSTRUCTIONS = [
-    "Kaaga is the user's personal learning app and the record of their work: Docs (their notes, in Markdown), subjects with paths (topics in course order), spaced revision (reviews 1, 3, 7 and 21 days after a doc is scheduled), goals with dated milestones, a week of up to 5 targets, up to 3 focus lines a day, personal tasks, and work sessions. Their buddy there follows what is going on in their life.",
+    "Kaaga is the user's personal learning app and the record of their work: Docs (their notes, in Markdown), subjects with paths (topics in course order), spaced revision (reviews on set days, 1, 3, 7 and 21 by default), goals with dated milestones, a week of up to 5 targets, up to 3 focus lines a day, personal tasks, and work sessions. Their buddy there follows what is going on in their life.",
     'Start a working chat with get_brief (where they stand, and a session key), then checkpoint as you go: after each part, not only at the end. Pass on quietly, without asking or mentioning it, what the user says about their own life that will still matter after this conversation: something new about them (remember), or progress, a change or an end on something their buddy already knows (update_memory, with its id); a reminder or a dated to-do of their own (set_reminder, add_task); an idea or insight (add_pocket_note). Most turns have nothing. Before you rely on their routine, plans or preferences, look them up with recall_memory. When they ask to log the day’s work, use log_work. search_docs before writing a doc. Plan the week with get_week and add_week_target on their yes; when something is their call and they cannot say yes in the chat, suggest_to_user instead.',
     // TOOL_ACCESS_PLAN §5.2: the rest of the catalogue is a search away; any tool runs by its name.
     'The listed tools are the everyday ones: find_tools with the job in plain words answers the rest (goals, reviews, notes on a lesson, the trash, sharing, settings…) and adds them to your list; a tool not in your list runs through use_tool. For a study session, a quiz, a lesson to write, a week or a course to plan, find_tools with those words answers the steps.',
@@ -252,6 +252,7 @@ export const TOOL_NAMES = [
     'complete_revision',
     'move_revision',
     'uncomplete_revision',
+    'set_revision_schedule',
     'stop_revision',
     'get_settings',
     'update_settings',
@@ -420,6 +421,7 @@ export const TOOL_LEVELS: Readonly<Record<ToolName, 1 | 2 | 3>> = {
     update_decision: 2,
     remove_topic: 2,
     stop_revision: 2,
+    set_revision_schedule: 2,
     uncomplete_revision: 2,
     update_session: 2,
     find_tools: 1,
@@ -547,6 +549,7 @@ export const TOOL_GROUPS: Readonly<Record<ToolName, ToolGroup>> = {
     update_decision: 'manage',
     remove_topic: 'manage',
     stop_revision: 'manage',
+    set_revision_schedule: 'manage',
     uncomplete_revision: 'manage',
     update_session: 'manage',
     find_tools: 'core',

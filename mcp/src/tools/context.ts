@@ -75,7 +75,8 @@ function countsOf(statuses: readonly TopicStatus[]): Counts {
     const counts: Counts = { topics: statuses.length, due: 0, waiting: 0, soon: 0, mastered: 0, unscheduled: 0 };
     for (const s of statuses) {
         if (s.state === 'due') counts.due += 1;
-        else if (s.state === 'completed') counts.mastered += 1;
+        else if (s.state === 'completed' && !s.stopped) counts.mastered += 1;
+        else if (s.state === 'completed') counts.unscheduled += 1;
         else if (s.state === 'start') counts.unscheduled += 1;
         else {
             counts.waiting += 1;
@@ -102,14 +103,14 @@ function topicLine(s: TopicStatus): string {
     let state: string;
     switch (s.state) {
         case 'due':
-            state = `due now (${s.next ? `${cycleText(s.next.cycleNumber)}, scheduled ${s.next.scheduledFor}` : 'scheduled'})`;
+            state = `due now (${s.next ? `${cycleText(s.next.cycleNumber, s.next.cycles)}, scheduled ${s.next.scheduledFor}` : 'scheduled'})`;
             break;
         case 'early':
         case 'wait':
-            state = s.next ? `next review ${s.next.scheduledFor}, in ${plural(s.inDays ?? 1, 'day')} (${cycleText(s.next.cycleNumber)})` : 'scheduled';
+            state = s.next ? `next review ${s.next.scheduledFor}, in ${plural(s.inDays ?? 1, 'day')} (${cycleText(s.next.cycleNumber, s.next.cycles)})` : 'scheduled';
             break;
         case 'completed':
-            state = `mastered (${s.done}/${s.total} reviews done)`;
+            state = s.stopped ? `stopped after ${plural(s.done, 'review')} (schedule_revision starts it again)` : `mastered (${s.done}/${s.total} reviews done)`;
             break;
         default:
             state = 'not scheduled (schedule_revision starts it)';

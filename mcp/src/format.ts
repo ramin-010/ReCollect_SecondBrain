@@ -14,7 +14,7 @@ export const undoLine = (editId?: string | null): string =>
 /** The line without an edit id (kept for the tests that compare whole answers). */
 export const UNDO_LINE = undoLine();
 
-/** Revision cycles of a topic (1, 3, 7 and 21 days). */
+/** Revision cycles of the standard schedule (1, 3, 7 and 21 days); a chosen schedule sends its own count. */
 export const REVISION_CYCLES = 4;
 
 /** The edit id an API answer carries (`editId`), if any. */
@@ -101,13 +101,15 @@ export function forecastText(forecast: Pick<GoalForecast, 'status' | 'behindDays
     }
 }
 
-export function cycleText(cycleNumber: number): string {
-    return `cycle ${cycleNumber}/${REVISION_CYCLES}`;
+/** "cycle 2/5"; on a repeating schedule (cycles null) "cycle 6, repeating"; an older server (no cycles) reads as 4. */
+export function cycleText(cycleNumber: number, cycles?: number | null): string {
+    if (cycles === null) return `cycle ${cycleNumber}, repeating`;
+    return `cycle ${cycleNumber}/${cycles ?? REVISION_CYCLES}`;
 }
 
 /** One due revision: title · subject · cycle · lateness · the doc to open. */
 export function revisionLine(item: RevisionItem, extra = ''): string {
-    const parts = [item.title.trim() || 'Untitled', item.subject?.name ?? 'no subject', cycleText(item.cycleNumber)];
+    const parts = [item.title.trim() || 'Untitled', ...(item.inside ? [`in ${item.inside}`] : []), item.subject?.name ?? 'no subject', cycleText(item.cycleNumber, item.cycles)];
     const late = item.daysLate ?? 0;
     parts.push(late > 0 ? `${plural(late, 'day')} late` : 'due today');
     if (item.minutes) parts.push(`~${item.minutes} min`);

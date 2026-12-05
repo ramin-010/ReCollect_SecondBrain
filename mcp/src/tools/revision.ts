@@ -46,7 +46,7 @@ export function registerRevisionTools(server: McpServer, ctx: ToolContext): void
         {
             title: 'Schedule revision',
             description:
-                'Put a doc on spaced revision: reviews 1, 3, 7 and 21 days from today, on Home when due. ' +
+                'Put a doc on spaced revision: reviews on their usual days, on Home when due. ' +
                 'A doc in no subject yet needs subject (a name); a doc already scheduled stays as it is.',
             input: {
                 docId: zDocId,
@@ -59,6 +59,17 @@ export function registerRevisionTools(server: McpServer, ctx: ToolContext): void
             const notFound = `No doc with id ${docId} that the user can open (search_docs finds docs).`;
             const status = await orNotFound(api.get<TopicByDoc>(`/api/topics/by-doc/${docId}`), notFound);
 
+            // REVISION_SCHEDULE_PLAN §7: a page inside a lesson gets its own schedule under that lesson's subject.
+            if (!status.topic && !subject && status.lesson) {
+                const created = await api.post<TopicCreated>('/api/topics', { docId, subjectId: status.lesson.subjectId, startRevisions: true });
+                const own = status.pagesOwn?.length
+                    ? ` ${plural(status.pagesOwn.length, 'page')} inside keep their own schedule (set_revision_schedule with pages "join" puts them into this one).`
+                    : '';
+                return withUndo(
+                    `Scheduled ${quote(created.topic.title, 100)} on its own (under ${status.lesson.subjectName}): reviews on ${reviewDays(created.chain)}. It leaves ${quote(status.lesson.title, 80)}'s reviews while it runs.${own}`,
+                    created
+                );
+            }
             if (!status.topic) {
                 if (!subject) {
                     const names = (await listSubjects(api)).map((s) => s.name);
@@ -74,6 +85,7 @@ export function registerRevisionTools(server: McpServer, ctx: ToolContext): void
                 );
                 const lines = resolved.created ? [`Created subject ${quote(resolved.name, 60)} (id ${resolved.id}).`] : [];
                 lines.push(`Scheduled ${quote(created.topic.title, 100)} under ${resolved.name}: reviews on ${reviewDays(created.chain)}.`);
+                if (status.pagesOwn?.length) lines.push(`${plural(status.pagesOwn.length, 'page')} inside keep their own schedule (set_revision_schedule with pages "join" puts them into this one).`);
                 return withUndo(lines.join('\n'), created);
             }
 
@@ -91,11 +103,13 @@ export function registerRevisionTools(server: McpServer, ctx: ToolContext): void
                     return withUndo(`Scheduled ${title} for revision: reviews on ${reviewDays(started.chain)}.${note}`, started);
                 }
                 case 'completed':
-                    return `${title} has finished all its reviews (mastered). Nothing changed.${note}`;
+                    return nextAction.stopped
+                        ? `${title}'s reviews were stopped; set_revision_schedule starts them again. Nothing changed.${note}`
+                        : `${title} has finished all its reviews (mastered). Nothing changed.${note}`;
                 case 'due':
-                    return `${title} is already scheduled and due now (${cycleText(nextAction.next.cycleNumber)}, ${nextAction.next.scheduledFor}). Nothing changed.${note}`;
+                    return `${title} is already scheduled and due now (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}, ${nextAction.next.scheduledFor}). Nothing changed.${note}`;
                 default:
-                    return `${title} is already scheduled: next review ${nextAction.next.scheduledFor} (${cycleText(nextAction.next.cycleNumber)}). Nothing changed.${note}`;
+                    return `${title} is already scheduled: next review ${nextAction.next.scheduledFor} (${cycleText(nextAction.next.cycleNumber, nextAction.next.cycles)}). Nothing changed.${note}`;
             }
         }
     );

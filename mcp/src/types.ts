@@ -170,6 +170,8 @@ export interface Subject {
 export interface ChainRevision {
     _id: string;
     cycleNumber: number;
+    /** REVISION_SCHEDULE_PLAN R7: the schedule's count; null = repeating; absent from an older server (4). */
+    cycles?: number | null;
     intervalDays: number;
     scheduledFor: DayString;
     status: 'pending' | 'done';
@@ -185,7 +187,8 @@ export interface Topic {
 
 export type NextRevisionAction =
     | { kind: 'start' }
-    | { kind: 'completed' }
+    /** `stopped`: its coming reviews were stopped before the last (absent from an older server). */
+    | { kind: 'completed'; stopped?: boolean }
     | { kind: 'wait'; inDays: number; next: ChainRevision }
     | { kind: 'early'; next: ChainRevision }
     | { kind: 'due'; next: ChainRevision };
@@ -194,6 +197,11 @@ export interface TopicByDoc {
     topic: Topic | null;
     chain: ChainRevision[];
     nextAction: NextRevisionAction;
+    /** REVISION_SCHEDULE_PLAN §4.4: the lesson above the doc (older servers: only when it has no topic). */
+    lesson?: { topicId: string; docId: string; title: string; subjectId: string; subjectName: string } | null;
+    coveredBy?: boolean;
+    pagesOwn?: Array<{ docId: string; title: string; topicId: string; next: DayString }>;
+    scheduleText?: string;
 }
 
 export interface TopicCreated {
@@ -211,6 +219,8 @@ export interface TopicStatus {
     next: ChainRevision | null;
     done: number;
     total: number;
+    repeats?: boolean;
+    stopped?: boolean;
 }
 
 /** A due / done revision on Home (RevisionItem). */
@@ -221,10 +231,13 @@ export interface RevisionItem {
     title: string;
     subject: SubjectRef | null;
     cycleNumber: number;
+    cycles?: number | null;
     intervalDays: number;
     scheduledFor: DayString;
     status: 'pending' | 'done';
     daysLate?: number;
+    /** A page's review: the doc it sits in. */
+    inside?: string;
     minutes?: number;
     docId?: string | null;
 }

@@ -181,7 +181,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             description: web
                 ? WEB_DOC_WORDS.create_doc
                 : "Create a new doc from Markdown. Optionally file it under a subject (by name) and schedule spaced revision " +
-                  '(revise: true → reviews 1, 3, 7 and 21 days from today; needs a subject). ' +
+                  '(revise: true → reviews on their usual days; needs a subject). ' +
                   'A good learning doc: a 2–3 line summary, sections under ## headings, a worked example or code, a diagram where structure helps, ' +
                   'pitfalls in a > [!WARNING] callout, and 3–5 self-test questions as <details> toggles at the end. ' +
                   'search_docs first: extending an existing doc (append_to_doc) beats a duplicate. ' +
@@ -195,7 +195,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                 topicId: zId('topic')
                     .optional()
                     .describe("A planned topic's id (get_path): the doc becomes its lesson (with revise the topic is done, else in progress)."),
-                revise: z.boolean().optional().describe('Schedule spaced revision (1, 3, 7, 21 days). Needs subject or topicId.'),
+                revise: z.boolean().optional().describe('Schedule spaced revision (their usual days). Needs subject or topicId.'),
                 create_subject_if_missing: z.boolean().optional().describe('Create the subject if it is missing.'),
                 parentId: zDocId.optional().describe('Put it inside this doc, as a page.'),
             },
@@ -205,7 +205,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             // The full guide on request (MCP_MEMORY_PLAN §4.10): a host with tools only (no prompts) can still read it.
             if (guide) return `${MARKDOWN_GUIDE}\n\nThe whole note recipe, with worked examples, is the note_recipe prompt where the app shows prompts.`;
             if (!title || !markdown) throw new ToolError('Send title and markdown (or only guide: true for the writing guide).');
-            if (revise && !subject && !topicId) throw new ToolError('revise needs a subject or a topicId: pass subject (a name from list_subjects) or the planned topic it is the note of.');
+            // REVISION_SCHEDULE_PLAN §5.1: a page inside a lesson takes the lesson's subject (the server checks).
+            if (revise && !subject && !topicId && !parentId) throw new ToolError('revise needs a subject or a topicId: pass subject (a name from list_subjects) or the planned topic it is the note of.');
             const resolved = subject ? await resolveSubject(api, subject, { createIfMissing: create_subject_if_missing }) : null;
             const doc = await afterSubject(
                 api,
@@ -226,7 +227,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             // DOC_PAGES_PLAN §6.2: a page is listed under its parent's pages; a link line points to it from the parent's text.
             const parentName = doc.parent?.title ? quote(doc.parent.title, 80) : `doc ${parentId}`;
             lines.push(parentId ? `Created page ${quote(doc.title, 100)} inside ${parentName}${where}${onPath} · id ${doc.id}. It is listed under that doc's pages; to point to it from that doc's text, write the line [${doc.title}](/docs/${doc.id}) where it belongs.` : `Created doc ${quote(doc.title, 100)}${where}${onPath} · id ${doc.id}.`);
-            if (doc.nextRevision) lines.push(`Revision scheduled: first review ${doc.nextRevision} (cycles at 1, 3, 7 and 21 days).`);
+            if (doc.nextRevision) lines.push(`Revision scheduled: first review ${doc.nextRevision}.`);
             else if (doc.subject) lines.push('Not scheduled for revision (schedule_revision starts it).');
             lines.push(...canvasLines(doc.canvases));
             return withUndo(lines.join('\n'), doc);

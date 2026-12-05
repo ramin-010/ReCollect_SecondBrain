@@ -28,6 +28,7 @@ export const DESTRUCTIVE: ReadonlySet<string> = new Set([
     'update_decision',
     'remove_topic',
     'stop_revision',
+    'set_revision_schedule',
     'uncomplete_revision',
     'update_session',
 ]);

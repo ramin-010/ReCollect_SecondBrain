@@ -286,7 +286,7 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
     schedule_revision: {
         use: '"start reviews for this doc", "add it to spaced repetition".',
         not: 'moving a review (move_revision); a review done (complete_revision).',
-        returns: 'the four review days (1, 3, 7 and 21 days from today).',
+        returns: 'the review days (their usual schedule; set_revision_schedule chooses another).',
         example: { docId: 'dockafka', subject: 'System Design' },
         keywords: ['schedule revision', 'spaced repetition', 'start reviews', 'add to revision', '1-3-7-21', 'revise later', 'put on revision'],
     },
@@ -305,6 +305,14 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
         returns: 'the review waiting again, with its day (Undo on Home ticks it again).',
         example: { revisionId: 'rev_sw' },
         keywords: ['untick review', 'review by mistake', 'not revised', 'undo review done', 'unmark review', 'review not done', 'ticked by mistake'],
+    },
+    set_revision_schedule: {
+        use: '"review it only twice", "revise this every Monday", "on the 1st of each month", "this page on its own schedule", "change its review days".',
+        not: 'one review on another day (move_revision); no more reviews (stop_revision).',
+        params: { schedule: '"1,3,7,21" days from today · "2027-01-05,2027-02-01" set days · "weekly:mon,thu" · "monthly:15" · "every:14" · "default"', pages: 'join: pages inside with their own schedule follow this one' },
+        returns: 'the review days (Undo on Home puts the old ones back).',
+        example: { docId: 'dockafka', schedule: 'weekly:mon' },
+        keywords: ['custom schedule', 'every week', 'weekly', 'monthly', 'only twice', 'own schedule', 'page schedule', 'change schedule', 'review days', 'recurring', 'repeat'],
     },
     stop_revision: {
         use: '"stop revising the old Redis doc", "take this doc off revision", "no more reviews for it".',
@@ -831,6 +839,7 @@ export const AREAS: Readonly<Record<string, readonly ToolName[]>> = {
         'uncomplete_revision',
         'move_revision',
         'stop_revision',
+        'set_revision_schedule',
         'spread_backlog',
         'get_quiz_results',
         'checkpoint',

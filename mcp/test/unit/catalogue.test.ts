@@ -65,7 +65,7 @@ export const LIFECYCLE: ReadonlyArray<{ thing: string; adds: readonly string[]; 
     { thing: 'revision card', adds: ['set_revision_card'], changes: ['set_revision_card'], removes: ['edit_doc_part'] },
     { thing: 'subject', adds: ['create_subject'], changes: ['update_subject'], removes: ['delete_subject'] },
     { thing: 'topic on a path', adds: ['plan_topics'], changes: ['update_topic'], removes: ['remove_topic'] },
-    { thing: 'review schedule', adds: ['schedule_revision'], changes: ['move_revision', 'spread_backlog'], removes: ['stop_revision'] },
+    { thing: 'review schedule', adds: ['schedule_revision', 'set_revision_schedule'], changes: ['move_revision', 'spread_backlog', 'set_revision_schedule'], removes: ['stop_revision'] },
     { thing: 'a review done', adds: ['complete_revision'], changes: [], removes: ['uncomplete_revision'] },
     { thing: 'goal', adds: ['create_goal'], changes: ['update_goal'], removes: ['update_goal'] },
     { thing: 'milestone', adds: ['add_milestone'], changes: ['update_milestone', 'complete_milestone'], removes: ['remove_milestone'] },

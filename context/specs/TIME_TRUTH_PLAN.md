@@ -344,6 +344,8 @@ export const alongside = (row: RowWithSpans, rows: readonly RowWithSpans[]): num
 
 ### Stage 6: Antigravity's hooks, time only (mcp, with stage 4's worker)
 
+**Parked by his word (12-04 evening): "hold on the Antigravity for now, we will build it later".** 0.6.0 ships without it; when it comes back it starts with 6.0's check and ships as 0.6.1.
+
 **What Antigravity gives** (Google's hooks page, read 12-04; two write-ups from July and September report differences, so step 6.0 checks the real thing):
 - Events: `SessionStart` (once a conversation), `PreInvocation` and `PostInvocation` (around **each model call**, many a turn; `invocationNum` counts from 0), `PreToolUse`, `PostToolUse`, `Stop` (the turn's loop ended; `fullyIdle` false while background work still runs). **No session end, no "message sent" event.**
 - stdin JSON: `conversationId`, `workspacePaths[]`, `cwd`, `transcriptPath`, `lastUserInput`, `modelName`, `hookEventName` (the two write-ups found `hookEventName`, `cwd` and `lastUserInput` missing in the IDE: so the event is passed as an argument and the folder is `workspacePaths[0]`).
