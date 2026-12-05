@@ -341,4 +341,12 @@ Full backend suite at stage 4: only the three failures known before this work (`
 
 **Screens (QA, dev):** 912-934 by `recollect/tests/shots/revision-schedules.mjs` (the lesson not scheduled, the Start dialog spaced / a review added / on dates / repeating / monthly with the pages question, a page on its own schedule, its timeline with Change schedule and Stop revising, a page revised with its lesson and its Own schedule dialog, Ctrl K's revise line and picker; dark and light 1536, dark 390). 935-938 by `revision-schedules-settings.mjs` (Settings' row and its dialog, both themes). Fixed after the first look: chosen dates lost their fill; the kind tabs stretched; a stray line beside the pages question.
 
+**Review fixes (12-05, after a second look):**
+- A stored set-dates rule read back as the standard one (the read checked the dates against a far past day): `ruleOf` now reads a stored rule without the date window; a unit test round-trips every kind. It showed as Change schedule opening on 1, 3, 7, 21 and an undo of a change writing the wrong rule.
+- Home's quiz header said "Review 5 of 4" on a longer schedule: Home passes the schedule's count; a repeating card says "Review 6".
+- Escape inside Ctrl K's picker closed the whole palette (the note typed so far was lost): it now closes the picker only.
+- An agent's topic removal undo restores a topic whose schedule is empty.
+- **The write flows run to the end in a browser** (`recollect/tests/shots/revision-schedules-flows.mjs`, 14 checks against the server, all OK): Start with "Revise them with this doc" and its Undo; a page's Own schedule (weekly); Change schedule to six reviews; Stop and its Undo; Start on set days; Today naming a page's lesson and its count; Ctrl K's picker (every month) and the note saved with its first review on the 5th; Settings' default saved. Screens 939-946 (the join toast, the six-review timeline, Home, Ctrl K's monthly picker, Settings saved, Settings' dialog at 1366 and 390). Dev only: the Next.js badge sits over a toast's corner, so the script presses Undo through the element.
+- Seen, not changed: at 1366 the settings sheet stays lit beside its schedule dialog (the dialog is on top and works).
+
 **Left for him:** his look at the screens (the Start dialog first), R4, and the override's words. The paid Recall check (a 6-review and a repeating item, about $0.05) waits for his yes.
