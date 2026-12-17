@@ -206,7 +206,7 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 
 ### Stage 1 (12-18 night, Opus)
 
-**Commits** (not pushed): backend `faad0b3`, recollect `6981118`, this section in the root repo.
+**Commits** (not pushed): backend `faad0b3`, recollect `6981118` and `7aa2795` (the walk's last part), this section in the root repo.
 
 **Migration** `20261218120000_doc_folders`: dumped first (`npm run db:dump`), written by `prisma migrate diff`, applied to the dev database (`npm run db:deploy`) and to `recollect_test_fable` (the test setup's `migrate deploy`). The unique index on `("userId", lower("name"))` **is in it**: on a throwaway database with every migration applied, `prisma migrate diff --exit-code` answered 0 (an empty diff). The service checks the name too, under the tree lock.
 
@@ -216,7 +216,7 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 - Backend `tsc -p .` 0; the test config keeps its 13 older errors, none in these files. App `tsc` 0.
 - eslint is clean on the changed files, apart from `docApi.ts`'s two older `no-explicit-any` errors (lines that were there before).
 - Impeccable detect: 6 advisories, all on older lines of `doc-pages.css`.
-- Browser walk `recollect/tests/shots/doc-folders.mjs` on the QA account: 19/19 checks. It walks New folder (Enter saves, a taken name says so), Move to… into the folder, closed and open, Delete folder with Undo, `/docs?folder=<id>`, the Move dialog's "it is here", and Top level with its Undo. Its folder is deleted at the end, so QA is as it was.
+- Browser walk `recollect/tests/shots/doc-folders.mjs` on the QA account: 24/24 checks. It walks New folder (Enter saves, a taken name says so), Move to… into the folder, closed and open, Delete folder with Undo, `/docs?folder=<id>`, the Move dialog's "it is here", and Top level with its Undo. Then, without pictures: a flat view's "in Coding practice", New folder… in the Move dialog, Rename, and New doc here. Its folders and its new doc are deleted at the end, so QA is as it was.
 
 **Screens** (`screens/`, 1536×730 at 1.25):
 - Light: 994 the closed folder, 995 open, 996 Move to… with Folders, 997 the delete toast with Undo.
