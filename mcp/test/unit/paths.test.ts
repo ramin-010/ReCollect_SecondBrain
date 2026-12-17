@@ -32,6 +32,19 @@ describe('get_path', () => {
             ].join('\n')
         );
     });
+
+    // QUIZ_TESTS_PLAN §6.1: a lesson's latest test on its row (✓ when it passed); none, no mark.
+    it("marks each lesson's latest test", async () => {
+        const web = topic({ test: { scorePct: 85, passed: true, at: '2026-12-12T05:00:00.000Z' } });
+        const caching = topic({ _id: 't2', title: 'Caching', status: 'in_progress', position: 2, docId: 'd2', nextStep: null, test: { scorePct: 55, passed: false, at: '2026-12-13T05:00:00.000Z' } });
+        const queues = topic({ _id: 't3', title: 'Queues', status: 'planned', position: 3, docId: 'd3', test: null });
+        h = await connect({ 'GET /api/subjects': ok(subjects()), [`GET /api/subjects/${SYS._id}/path`]: ok(path([web, caching, queues], caching)) });
+        expect((await h.call('get_path', { subject: 'System Design' })).text.split('\n').slice(1)).toEqual([
+            '✓ 1. How the web works · test 85% ✓ · doc d1 · id t1',
+            '▶ 2. Caching · test 55% · doc d2 · id t2',
+            '○ 3. Queues · doc d3 · id t3',
+        ]);
+    });
 });
 
 describe('plan_topics and update_topic', () => {

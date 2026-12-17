@@ -225,6 +225,71 @@ export interface QuizSettings {
     passMark: number;
 }
 
+/** QUIZ_TESTS_PLAN §5.3: one finished test or exam (GET /api/tests, the recall route's tests). */
+export interface TestSitting {
+    id: string;
+    kind: 'test' | 'exam';
+    at: string;
+    scorePct: number;
+    passed: boolean;
+    passMark: number;
+    counts: { strong: number; partial: number; weak: number };
+    questions: number;
+    source: 'app' | 'agent';
+    agentName: string | null;
+    missed: Array<{ question: string; grade: string; feedback: string }>;
+}
+
+/** GET /api/tests?docId= */
+export interface DocTests {
+    doc: { _id: string; title: string };
+    subject: { _id: string; name: string } | null;
+    settings: QuizSettings;
+    tests: TestSitting[];
+    live: string | null;
+    review: { revisionId: string } | null;
+}
+
+/** A lesson's latest test (Q11: its state). */
+export interface LatestTest {
+    id: string;
+    scorePct: number;
+    passed: boolean;
+    at: string;
+    source: 'app' | 'agent';
+    agentName: string | null;
+}
+
+/** GET /api/tests/summary?subjectId= */
+export interface TestSummary {
+    subject: { _id: string; name: string };
+    settings: QuizSettings;
+    lessons: Array<{ topicId: string; docId: string; title: string; status: PathStatus; latest: LatestTest | null }>;
+    passed: number;
+    testable: number;
+    exams: Array<Pick<TestSitting, 'id' | 'at' | 'scorePct' | 'passed' | 'passMark' | 'questions' | 'source' | 'agentName'>>;
+}
+
+/** POST /api/agent/tests (record_test). */
+export interface TestRecorded {
+    id: string;
+    kind: 'test' | 'exam';
+    title: string;
+    docId: string | null;
+    subject: { _id: string; name: string } | null;
+    settings: QuizSettings;
+    questions: number;
+    counts: { strong: number; partial: number; weak: number };
+    scorePct: number;
+    passMark: number;
+    passed: boolean;
+    weak: string[];
+    review: { revisionId: string } | null;
+    lessons?: Array<{ docId: string; title: string; counts: { strong: number; partial: number; weak: number }; scorePct: number }>;
+    notLessons?: string[];
+    editId: string;
+}
+
 export interface ChainRevision {
     _id: string;
     cycleNumber: number;

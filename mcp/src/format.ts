@@ -158,3 +158,19 @@ export function quizValues(s: QuizSettings): string {
 export function quizSettingsLine(s: QuizSettings, subject: string | null): string {
     return `${subject ? `Quiz settings for ${subject.replace(/\s+/g, ' ').trim()}` : 'Quiz settings (no subject, so the defaults)'}: ${quizValues(s)}.`;
 }
+
+/** QUIZ_TESTS_PLAN Q7: the points of a sitting, a partial answer a half: "6½ of 8". */
+export function testPoints(counts: { strong: number; partial: number; weak: number }): string {
+    const n = counts.strong + counts.partial + counts.weak;
+    const whole = counts.strong + Math.floor(counts.partial / 2);
+    const half = counts.partial % 2 === 1;
+    return `${whole === 0 && half ? '' : whole}${half ? '½' : ''} of ${n}`;
+}
+
+/** Q8: who asked and scored it: "scored by Claude Code" (a chat) or "scored by Kaaga" (the app's own AI). */
+export const scoredBy = (t: { source: string; agentName: string | null }): string => `scored by ${t.source === 'agent' ? t.agentName || 'an agent' : 'Kaaga'}`;
+
+/** "- 2026-12-12 · test · 85% passed (mark 70) · scored by Claude Code" (the day in the user's zone). */
+export function testLine(t: { at: string; kind?: string; scorePct: number; passed: boolean; passMark: number; source: string; agentName: string | null; questions?: number }, timeZone = 'UTC'): string {
+    return `- ${dayOf(t.at, timeZone)} · ${t.kind ?? 'test'} · ${t.scorePct}% ${t.passed ? 'passed' : 'not passed yet'} (mark ${t.passMark})${t.questions ? ` · ${plural(t.questions, 'question')}` : ''} · ${scoredBy(t)}`;
+}

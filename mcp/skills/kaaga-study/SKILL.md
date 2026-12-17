@@ -57,7 +57,7 @@ Notes are theirs to shape through you: "tidy my notes", "merge these two", "drop
 
 ## 3b. When the lesson is complete
 
-A lesson is complete when they pass its checklist without notes and a final quiz. Then:
+A lesson is complete when they pass its checklist without notes and a test (find_tools: test them on a lesson) they pass at the subject's pass mark. Then:
 1. No doc yet (you taught it in the chat)? Write its note first with the **kaaga-notes** skill: `create_doc { title, markdown, topicId }` for a topic planned on their path.
 2. `set_revision_card { docId, markdown }`: 5–10 key points in their wording, the one diagram that carries the lesson, 4–8 check-yourself questions as toggles (from the lesson's own questions and their weak spots). Each review opens this card first.
 3. Ask once: "Start revising it?" On yes: `schedule_revision`, then `checkpoint { key, topicStatus: "done", nextStep: "<the next topic's first step>" }`. Reviews come back on the days of their schedule (1, 3, 7 and 21 days unless they chose others; `set_revision_schedule` changes it, `stop_revision` stops it).

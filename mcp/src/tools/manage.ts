@@ -6,10 +6,10 @@ import { z } from 'zod';
 import { ApiError } from '../api.js';
 import { ToolError } from '../errors.js';
 import { KIND_WORDS, kindOfWord } from '../folders.js';
-import { comingDays, dayOf, nameList, plural, quietly, quizSettingsLine, quote, withUndo } from '../format.js';
+import { comingDays, dayOf, nameList, plural, quietly, quizSettingsLine, quote, scoredBy, testLine, testPoints, withUndo } from '../format.js';
 import { findSubject, listSubjects } from '../subjects.js';
 import { userTimeZone } from '../timezone.js';
-import type { DocFolderDeleted, DocFolderMade, DocFolderRenamed, DocTree, DocTreeNode, DocUpdated, QuizSettings, TopicByDoc, TopicCreated } from '../types.js';
+import type { DocFolderDeleted, DocFolderMade, DocFolderRenamed, DocTests, DocTree, DocTreeNode, DocUpdated, QuizSettings, TestRecorded, TestSitting, TestSummary, TopicByDoc, TopicCreated } from '../types.js';
 import { parseScheduleText, SAME, SCHEDULE_FORMS, type ScheduleRule } from '../schedule.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
@@ -108,6 +108,8 @@ interface RecallResults {
     /** QUIZ_TESTS_PLAN §5.3: the topic's subject and its quiz settings (absent from an older server). */
     subject?: { _id: string; name: string } | null;
     settings?: QuizSettings;
+    /** Stage 3: the lesson's last tests (absent from an older server). */
+    tests?: TestSitting[];
     sets: Array<{
         finishedAt: string;
         cycle: number;
@@ -116,6 +118,53 @@ interface RecallResults {
         missed: Array<{ question: string; grade: string; feedback: string }>;
     }>;
     weakSpots: Array<{ _id: string; text: string }>;
+}
+
+/** A read that an older Kaaga server has no route for (a token is refused there, a cookie gets a 404): null. */
+async function orOlder<T>(read: Promise<T>): Promise<T | null> {
+    try {
+        return await read;
+    } catch (err) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403) && /cannot be used for this endpoint|not found/i.test(err.message)) return null;
+        throw err;
+    }
+}
+
+/** QUIZ_TESTS_PLAN §6.1: a doc's tests, newest first, each with the questions it missed (days in the user's zone). */
+function testsLines(title: string, tests: readonly TestSitting[], zone: string): string[] {
+    if (!tests.length) return [`Tests on ${quote(title)}: none yet.`];
+    const lines = [`Tests on ${quote(title)} (the latest is where it stands):`];
+    for (const t of tests) {
+        lines.push(testLine(t, zone));
+        for (const m of t.missed) lines.push(`  - ${m.grade}: ${quote(m.question, 160)}${m.feedback ? ` · ${m.feedback}` : ''}`);
+    }
+    return lines;
+}
+
+/** The user's zone, read only when there is a day to print (an answer without tests asks for nothing more). */
+const zoneFor = (api: ToolContext['api'], any: boolean): Promise<string> => (any ? userTimeZone(api) : Promise.resolve('UTC'));
+
+/** GET /api/tests?docId= for a doc that is no lesson of its own: its settings and its tests. */
+function docTestsText(t: DocTests, zone: string): string {
+    const lines = [quizSettingsLine(t.settings, t.subject?.name ?? null), ...testsLines(t.doc.title, t.tests, zone)];
+    if (t.review) lines.push(`A review of it is due today: complete_revision ${t.review.revisionId} counts it, on their yes.`);
+    return lines.join('\n');
+}
+
+/** GET /api/tests/summary: "2 of 5 lessons passed", each lesson's latest test, the last exams, what an exam covers. */
+function subjectTestsText(s: TestSummary, zone: string): string {
+    const lines = [quizSettingsLine(s.settings, s.subject.name), `Tests: ${s.passed} of ${plural(s.testable, 'lesson')} passed (a lesson's latest test is where it stands).`];
+    for (const l of s.lessons) {
+        const t = l.latest;
+        lines.push(`- ${quote(l.title, 80)} · ${t ? `${t.scorePct}% ${t.passed ? 'passed' : 'not passed yet'} · ${dayOf(t.at, zone)} · ${scoredBy(t)}` : 'not tested yet'} · ${l.status.replace('_', ' ')} · doc ${l.docId}`);
+    }
+    if (!s.lessons.length) lines.push('No lessons with a doc yet.');
+    lines.push(s.exams.length ? 'Exams:' : 'No exam yet.');
+    for (const e of s.exams) lines.push(testLine({ ...e, kind: 'exam' }, zone));
+    const done = s.lessons.filter((l) => l.status === 'done');
+    lines.push(`An exam covers the done lessons: ${done.length ? done.map((l) => `${quote(l.title, 60)} (doc ${l.docId})`).join(', ') : 'none yet'}; ${plural(s.settings.examCount, 'question')}.`);
+    lines.push("A lesson's past quizzes and weak spots: get_quiz_results with its docId.");
+    return lines.join('\n');
 }
 
 interface Sharing {
@@ -706,10 +755,23 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
                 const s = subjects.find((x) => x._id === subject) ?? findSubject(subjects, subject);
                 if (!s) throw new ToolError(`No subject named ${quote(subject, 60)}. Subjects: ${nameList(subjects.map((x) => x.name))}.`);
                 if (!s.quizSettings) return `${quote(s.name)} · id ${s._id}: this Kaaga server keeps no quiz settings yet.`;
+                // Stage 3: each lesson's latest test, lessons passed, the last exams (an older server: the settings alone).
+                const summary = await orOlder(api.get<TestSummary>(`/api/tests/summary?subjectId=${encodeURIComponent(s._id)}`));
+                if (summary) return subjectTestsText(summary, await zoneFor(api, summary.exams.length > 0 || summary.lessons.some((l) => l.latest)));
                 return `${quizSettingsLine(s.quizSettings, s.name)}\nA lesson's past quizzes and weak spots: get_quiz_results with its topicId (get_path lists them).`;
             }
-            const r = await api.get<RecallResults>(topicId ? `/api/topics/${topicId}/recall` : `/api/topics/${docId}/recall?by=doc`);
+            let r: RecallResults;
+            try {
+                r = await api.get<RecallResults>(topicId ? `/api/topics/${topicId}/recall` : `/api/topics/${docId}/recall?by=doc`);
+            } catch (err) {
+                // A doc that is no topic's (a page in a lesson, a note's doc): its tests alone (stage 3's reader).
+                if (!docId || !(err instanceof ApiError) || err.status !== 404) throw err;
+                const tests = await orOlder(api.get<DocTests>(`/api/tests?docId=${encodeURIComponent(docId)}`));
+                if (!tests) throw err;
+                return docTestsText(tests, await zoneFor(api, tests.tests.length > 0));
+            }
             const lines = r.settings ? [quizSettingsLine(r.settings, r.subject?.name ?? null)] : [];
+            if (r.tests) lines.push(...testsLines(r.topic.title, r.tests, await zoneFor(api, r.tests.length > 0)));
             lines.push(`Recall on ${quote(r.topic.title)}:`);
             if (r.sets.length === 0) lines.push('No finished Recall session yet.');
             for (const s of r.sets) {
@@ -718,6 +780,60 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
             }
             lines.push(r.weakSpots.length ? `Open weak spots: ${r.weakSpots.map((w) => quote(w.text, 80)).join('; ')}` : 'No open weak spots.');
             return lines.join('\n');
+        }
+    );
+
+    // QUIZ_TESTS_PLAN §4.7, §6.2: a test (a doc) or an exam (a subject) this chat asked and scored. The grades are the
+    // agent's; the percent and the verdict against the subject's pass mark are Kaaga's. Undoable (test_record).
+    defineTool(
+        server,
+        ctx,
+        'record_test',
+        {
+            title: 'Record a test they took',
+            description:
+                'Record a test you gave them on a lesson (docId) or an exam on a subject (subject): every question with their answer in a line and your grade (strong: every essential point and nothing wrong; partial: on track, a point missing; weak: wrong or "don\'t know"). Kaaga works out the percent and whether it passed the subject\'s pass mark; a weak answer becomes a weak spot on its lesson. Undoable.',
+            input: {
+                docId: zDocId.optional().describe('A test: the lesson (or any doc of theirs) it was on.'),
+                subject: z.string().trim().min(1).max(100).optional().describe('An exam: the subject, by its id or name.'),
+                questions: z
+                    .array(
+                        z
+                            .object({
+                                prompt: z.string().trim().min(1).max(400).describe('The question as you asked it.'),
+                                answer: z.string().max(2000).optional().describe('What they answered, in a line or two.'),
+                                grade: z.enum(['strong', 'partial', 'weak']),
+                                feedback: z.string().max(500).optional().describe('What was missing or wrong, in a line.'),
+                                docId: zDocId.optional().describe('An exam: the lesson the question is from.'),
+                            })
+                            .strict()
+                    )
+                    .min(1)
+                    .max(40),
+            },
+            annotations: ADDS,
+        },
+        async ({ docId, subject, questions }) => {
+            if ((docId ? 1 : 0) + (subject ? 1 : 0) !== 1) throw new ToolError('Send docId (a test on a lesson) or subject (an exam on a subject), one of them.');
+            let r: TestRecorded;
+            try {
+                r = await api.post<TestRecorded>('/api/agent/tests', { ...(docId ? { docId } : { subject }), questions });
+            } catch (err) {
+                if (err instanceof ApiError && (err.status === 404 || err.status === 403) && /cannot be used for this endpoint|^not found$/i.test(err.message)) {
+                    return 'This Kaaga server is older: it records tests from its next release. Nothing was saved; tell them the score yourself.';
+                }
+                throw err;
+            }
+            const asked = r.kind === 'exam' ? r.settings.examCount : r.settings.count;
+            const lines = [
+                `Recorded the ${r.kind} on ${quote(r.title, 60)}: ${testPoints(r.counts)} · ${r.scorePct}% · ${r.passed ? 'passed' : 'not passed yet'} (pass mark ${r.passMark}%).`,
+            ];
+            if (r.lessons?.length) lines.push(`By lesson: ${r.lessons.map((l) => `${quote(l.title, 40)} ${l.scorePct}%`).join(', ')}.`);
+            if (r.notLessons?.length) lines.push(`Not lessons of ${quote(r.title, 40)} (their questions were kept without a lesson): ${r.notLessons.join(', ')}.`);
+            if (r.weak.length) lines.push(`Weak (now weak spots on the lesson): ${r.weak.map((w) => quote(w, 80)).join('; ')}.`);
+            if (r.questions !== asked) lines.push(`Their quiz settings ask for ${plural(asked, 'question')} in ${r.kind === 'exam' ? 'an exam' : 'a test'}${r.subject ? ` of ${quote(r.subject.name, 40)}` : ''}; ask that many next time.`);
+            if (r.review && r.passed) lines.push(`A review of it is due: complete_revision ${r.review.revisionId} if they want it counted (only on their yes).`);
+            return withUndo(lines.join('\n'), r);
         }
     );
 

@@ -69,6 +69,9 @@ export const LIFECYCLE: ReadonlyArray<{ thing: string; adds: readonly string[]; 
     { thing: 'topic on a path', adds: ['plan_topics'], changes: ['update_topic'], removes: ['remove_topic'] },
     { thing: 'review schedule', adds: ['schedule_revision', 'set_revision_schedule'], changes: ['move_revision', 'spread_backlog', 'set_revision_schedule'], removes: ['stop_revision'] },
     { thing: 'a review done', adds: ['complete_revision'], changes: [], removes: ['uncomplete_revision'] },
+    // QUIZ_TESTS_PLAN §6.2: a test or an exam a chat recorded. Nothing changes it; its Undo alone takes it back (undo_edit,
+    // or Home → From your agent), with the weak spots it opened.
+    { thing: 'test result', adds: ['record_test'], changes: [], removes: ['undo_edit'] },
     { thing: 'goal', adds: ['create_goal'], changes: ['update_goal'], removes: ['update_goal'] },
     { thing: 'milestone', adds: ['add_milestone'], changes: ['update_milestone', 'complete_milestone'], removes: ['remove_milestone'] },
     { thing: 'week target', adds: ['add_week_target'], changes: ['update_week_target'], removes: ['update_week_target'] },
@@ -94,7 +97,7 @@ describe('what an AI adds it can take back (TOOL_ACCESS_PLAN §12.1)', () => {
             expect(row.removes.length, row.thing).toBeGreaterThan(0);
         }
         const covered = new Set(LIFECYCLE.flatMap((r) => [...r.adds, ...r.changes, ...r.removes]));
-        const adding = TOOL_NAMES.filter((n) => TOOL_LEVELS[n] >= 2 && /^(add|create|log|set|plan|schedule|attach|show|publish|share|remember|checkpoint|append|insert|complete)/.test(n) && !NOT_ADDING.has(n));
+        const adding = TOOL_NAMES.filter((n) => TOOL_LEVELS[n] >= 2 && /^(add|create|log|set|plan|schedule|attach|show|publish|share|remember|checkpoint|append|insert|complete|record)/.test(n) && !NOT_ADDING.has(n));
         expect(adding.filter((n) => !covered.has(n)), 'an adding tool with no row (no way to take it back)').toEqual([]);
     });
 });

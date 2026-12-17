@@ -19,6 +19,8 @@ export interface PathTopic {
     position: number;
     docId: string | null;
     nextStep: string | null;
+    /** QUIZ_TESTS_PLAN §6.1: the lesson's latest test (GET only; absent from an older server). */
+    test?: { scorePct: number; passed: boolean; at: string } | null;
 }
 
 export interface Path {
@@ -32,7 +34,14 @@ export interface Path {
 const MARK: Record<TopicStatus, string> = { done: '✓', in_progress: '▶', planned: '○', skipped: '–' };
 
 function topicLine(t: PathTopic): string {
-    return [`${MARK[t.status]} ${t.position}. ${t.title}`, ...(t.nextStep ? [`next step: ${t.nextStep}`] : []), ...(t.docId ? [`doc ${t.docId}`] : []), `id ${t._id}`].join(' · ');
+    return [
+        `${MARK[t.status]} ${t.position}. ${t.title}`,
+        ...(t.nextStep ? [`next step: ${t.nextStep}`] : []),
+        // The lesson's latest test (Q11): "test 85% ✓" passed, "test 55%" not yet.
+        ...(t.test ? [`test ${t.test.scorePct}%${t.test.passed ? ' ✓' : ''}`] : []),
+        ...(t.docId ? [`doc ${t.docId}`] : []),
+        `id ${t._id}`,
+    ].join(' · ');
 }
 
 /** "System Design: ▶ 5. Caching · next step: … · 4 of 16 done · topic id t5" */

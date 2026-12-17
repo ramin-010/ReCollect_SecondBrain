@@ -37,6 +37,34 @@ export const PLAYBOOKS: readonly Playbook[] = [
             '5. checkpoint with kind "review", the score and the weak spots found or cleared.',
         ].join('\n'),
     },
+    // QUIZ_TESTS_PLAN §6.2: a test the chat asks and scores, recorded in Kaaga (record_test) with its percent and verdict.
+    {
+        id: 'test_lesson',
+        title: 'Test them on a lesson (scored, pass or not)',
+        triggers: ['test them on a lesson', 'test me on this lesson', 'give me a test', 'a test on', 'lesson test', 'test this lesson', 'mock test', 'proper test', 'did i pass', 'if i pass'],
+        steps: [
+            '1. get_quiz_results with the lesson’s docId: the quiz settings to follow (how many questions, difficulty, kind, typed or multiple choice, pass mark), their earlier tests, the questions they missed, open weak spots.',
+            '2. read_doc the lesson. Write the questions from the doc only: as many, of the kind and difficulty the settings say (Auto: medium), missed questions and weak spots first.',
+            '3. Ask one at a time: no notes, no hints; they answer before you say anything.',
+            '4. After each answer say strong, partial or weak in a line, and the right point (strong: every essential point and nothing wrong; partial: on track, a point missing; weak: wrong or "don’t know").',
+            '5. record_test with the docId and every question: their answer in a line, your grade, what was missing. Kaaga works out the percent and whether it passed: tell them what it answers.',
+            '6. A review due today is named in its answer: complete_revision only on their yes. Then checkpoint with kind "review".',
+        ].join('\n'),
+    },
+    {
+        id: 'subject_exam',
+        title: 'Give them an exam on a subject',
+        // Never a bare "exam": "example" holds it.
+        triggers: ['give them an exam on a subject', 'exam me', 'an exam', 'exam on', 'final exam', 'mock exam', 'every lesson', 'all my lessons'],
+        steps: [
+            '1. get_quiz_results with the subject: the settings (the exam’s question count; difficulty Auto means hard), each lesson’s latest test, and the done lessons an exam covers, with their docIds.',
+            '2. read_doc each lesson to cover (the done ones, or the ones they name). Write the questions from those docs only, spread over the lessons as evenly as their notes allow.',
+            '3. Ask one at a time: no notes, no hints. Say nothing about right or wrong until the end; keep each grade (strong, partial or weak) to yourself.',
+            '4. At the end, go through every question: their answer, your grade, the right point.',
+            '5. record_test with the subject and every question: their answer in a line, your grade, what was missing, and the docId of the lesson it is from. Kaaga works out the percent, each lesson’s share and whether it passed: tell them what it answers.',
+            '6. checkpoint with kind "review".',
+        ].join('\n'),
+    },
     {
         id: 'write_lesson',
         title: 'Write a lesson (a doc)',

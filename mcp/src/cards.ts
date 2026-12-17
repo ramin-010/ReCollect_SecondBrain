@@ -345,9 +345,27 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
         use: '"what did I get wrong last time on binary search", before quizzing them on a lesson; "what’s the pass mark for system design", "what are my quiz settings".',
         not: 'what their buddy knows (recall_memory); changing the quiz settings (update_subject with quiz).',
         params: { subject: 'a subject’s id or name, for its quiz settings alone' },
-        returns: 'first the quiz settings to follow (questions, difficulty, kind, typed or multiple choice, pass mark); then a topic’s last quiz (Recall) sessions: grades, the questions missed with the grader’s words, open weak spots.',
+        returns: 'first the quiz settings to follow (questions, difficulty, kind, typed or multiple choice, pass mark); then a lesson’s tests (percent, passed or not, who scored it, the questions missed) and its last quiz (Recall) sessions: grades, the questions missed with the grader’s words, open weak spots. A subject: each lesson’s latest test, how many passed, the last exams.',
         example: { topicId: 'top_sw' },
-        keywords: ['quiz', 'quiz results', 'mistakes', 'missed questions', 'grades', 'recall', 'weak spots', 'test results', 'what i got wrong', 'scores for topic', 'quiz settings', 'pass mark', 'my settings for quizzes'],
+        keywords: ['quiz', 'quiz results', 'mistakes', 'missed questions', 'grades', 'recall', 'weak spots', 'test results', 'what i got wrong', 'scores for topic', 'quiz settings', 'pass mark', 'my settings for quizzes', 'exam results', 'lessons passed'],
+    },
+    record_test: {
+        use: 'after you gave them a test on a lesson or an exam on a subject and graded every answer: "save the score of the test we just did". The steps: find_tools "test them on a lesson" or "give them an exam on a subject".',
+        not: 'a few check questions inside a study session (checkpoint with score); their past results and the quiz settings (get_quiz_results); marking a review done (complete_revision, on their yes).',
+        params: {
+            docId: 'a test: the lesson’s doc (search_docs, get_path)',
+            subject: 'an exam: the subject’s name or id',
+            questions: 'every question in the order asked: prompt, their answer in a line, grade strong | partial | weak, feedback (what was missing); an exam’s question also its lesson’s docId',
+        },
+        returns: 'the points ("6½ of 8"), the percent and passed or not against the subject’s pass mark; the weak answers (now weak spots); a review due today, to complete on their yes (Undo on Home).',
+        example: {
+            docId: 'doccap',
+            questions: [
+                { prompt: 'What does CAP stand for?', answer: 'Consistency, availability, partition tolerance', grade: 'strong' },
+                { prompt: 'Why can’t a system be CA in practice?', answer: 'Not sure', grade: 'weak', feedback: 'Partitions happen; during one the choice is C or A.' },
+            ],
+        },
+        keywords: ['test', 'exam', 'exam me', 'exam on', 'give an exam', 'test score', 'save the test', 'record the test', 'score the test', 'test result', 'exam result', 'did they pass', 'mock test', 'final exam', 'graded test', 'test we just did'],
     },
     set_revision_card: {
         use: 'a lesson is complete: its revision card (5-10 key points, one diagram, 4-8 check-yourself toggles).',
@@ -874,6 +892,7 @@ export const AREAS: Readonly<Record<string, readonly ToolName[]>> = {
         'set_revision_schedule',
         'spread_backlog',
         'get_quiz_results',
+        'record_test',
         'checkpoint',
         'set_revision_card',
         'list_sessions',

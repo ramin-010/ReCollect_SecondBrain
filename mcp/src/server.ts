@@ -268,6 +268,8 @@ export const TOOL_NAMES = [
     'clear_lock_line',
     'cancel_reminder',
     'get_quiz_results',
+    // QUIZ_TESTS_PLAN §6.2: a test or an exam the chat asked and scored, recorded with its percent and verdict.
+    'record_test',
     'get_sharing',
     'publish_doc',
     'share_doc',
@@ -387,6 +389,7 @@ export const TOOL_LEVELS: Readonly<Record<ToolName, 1 | 2 | 3>> = {
     show_on_lock_screen: 2,
     clear_lock_line: 2,
     get_quiz_results: 1,
+    record_test: 2,
     get_sharing: 1,
     // Sharing leaves the app: both only ask (the publish_doc and share_doc actions).
     publish_doc: 3,
@@ -512,6 +515,7 @@ export const TOOL_GROUPS: Readonly<Record<ToolName, ToolGroup>> = {
     show_on_lock_screen: 'manage',
     clear_lock_line: 'manage',
     get_quiz_results: 'manage',
+    record_test: 'manage',
     get_sharing: 'manage',
     publish_doc: 'manage',
     share_doc: 'manage',
