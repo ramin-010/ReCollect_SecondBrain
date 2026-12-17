@@ -297,6 +297,7 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - backend `b46a226`: the migration, `quizSettings.ts`, the request and the parser, the review quiz and the batch, both PATCH routes, the unit tests.
 - backend `37f72c7`: the integration tests.
 - recollect `d3da3a4`: the dialog and its entry.
+- recollect `e14defb`: a long subject name wraps at the title's right.
 - The backend went in two commits on purpose. A third worker started on `services/agent/*` and the `AHEAD_OF_ROUTES` list mid-stage, so the server part was committed while those files held only this stage's hunks.
 
 **Migration** `20261218130000_quiz_tests` (additive, after `doc_folders`):
@@ -305,7 +306,7 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - Applied to dev and to `recollect_test_quiz`. `prisma migrate diff` after the deploy is empty.
 
 **Tests**, all run after the last change, no real AI call:
-- Unit: `quizSettings`, `prompts`, `output`, `agentWrites` 54/54. Today's question-task text is pinned as two literals that were checked against the code before the change.
+- Unit: `quizSettings`, `prompts`, `output`, `agentWrites` 54/54. Today's question-task text is pinned as two literals that were checked against the code before the change. Rerun after the last change together with the rest of `tests/unit/recall`, `agent`, `db` and `coach`: 288/288.
 - Integration (`recollect_test_quiz`): `recall` + `tool-access` 34/34, and the neighbours `learning-items`, `coach`, `buddy-recall` 30/30.
 - Backend typecheck 0 (both halves). App: `tsc` 0, eslint clean on the changed files.
 - Browser walk `recollect/tests/shots/quiz-settings.mjs`: 13/13 checks on dev, QA account, subject DSA. It checks the server's stored values after Done, that Cancel saves nothing, that the dark dialog opens on the saved values, that Reset then Done stores null, that the rows stay put, and that QA is left on the defaults.
@@ -355,5 +356,6 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - `PATCH /api/agent/subjects/:id { quiz }` is built and tested (patch, null, Undo). The answer carries `quiz` and `quizDefault`; a 400's message names the key (e.g. `quiz.count: …`).
 - An agent can read every subject's effective settings from `GET /api/subjects` (token scope `read`, already in `tokenRoutes.ts`): `quizSettings` (six values) and `quizDefault` per subject.
 - `GET /api/topics/:id/recall` does not carry settings yet; that is §5.3, stage 3.
+- **Undo of a quiz-only agent edit** also puts back the name and description of that time, because `before` always carries both (as it did before this stage). A rename made in the app since would be undone with it. Carrying only what changed is a small fix in `agentSubjects.service.ts`, left alone tonight because `services/agent/*` belongs to another worker.
 - The backend's `settingsLine` gives the agent wording, but mcp formats its own text, so mirror it there or add the line to an answer.
 - The web and code tool lists must keep their sizes (§6). Run `find.test.ts` from PowerShell; another worker is changing `mcp/` tonight, so check `git status` before staging.
