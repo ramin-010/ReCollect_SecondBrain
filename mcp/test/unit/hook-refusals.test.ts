@@ -56,7 +56,12 @@ function setup(reply: (c: Call) => Reply | undefined, opts: { git?: boolean } = 
         const json = r.status < 300 ? { success: true, data: r.data } : { message: r.message ?? 'no', code: 'INVALID_INPUT' };
         return new Response(JSON.stringify(json), { status: r.status, headers: { 'content-type': 'application/json' } });
     });
-    const commit = (subject: string) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', subject], { cwd: project, stdio: 'ignore' });
+    /** A commit, dated `at` when given (git's own format: seconds and the zone). */
+    const commit = (subject: string, at?: Date) => {
+        const date = at ? `${Math.floor(at.getTime() / 1000)} +0000` : null;
+        const env = date ? { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : process.env;
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', subject], { cwd: project, stdio: 'ignore', env });
+    };
     return { env: { KAAGA_HOOKS_HOME: home }, calls, project, commit };
 }
 
@@ -74,18 +79,19 @@ async function chat(env: Record<string, string>, project: string, id: string, fr
 describe('the hook when the server refuses or is away (ECOSYSTEM_AUDIT_PLAN, TIME_TRUTH_PLAN stage 4)', () => {
     it('commit subjects and the branch go cut to what the server keeps (200, 120), at most 10', async () => {
         const { env, calls, project, commit } = setup(() => undefined, { git: true });
-        // The commits are made now, so the chat runs now (each day's row carries that day's commits).
-        const base = Date.now() - 20 * 60_000;
-        const at = (m: number) => new Date(base + m * 60_000);
-        await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, at(0));
-        await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'Carry on with the hook fixes please' }, env, at(2));
-        commit(`MCP: ${'what an AI adds it can take back '.repeat(25)}`);
-        for (let i = 0; i < 11; i++) commit(`Commit ${i}`);
-        await runHook('stop', { session_id: 's1', cwd: project }, env, at(8));
-        await runHook('end', { session_id: 's1', cwd: project }, env, at(8));
+        // Each day's row carries that day's commits (git log on the chat's local day). The chat and its commits are on
+        // the test's own clock: commits made by the real clock missed a chat that started before midnight (failed at 00:10).
+        await runHook('start', { session_id: 's1', cwd: project, source: 'startup' }, env, t(0));
+        await runHook('prompt', { session_id: 's1', cwd: project, prompt: 'Carry on with the hook fixes please' }, env, t(2));
+        for (let i = 0; i < 11; i++) commit(`Commit ${i}`, t(4));
+        // The long subject last: among the ten newest, so its cut is what is checked.
+        commit(`MCP: ${'what an AI adds it can take back '.repeat(25)}`, t(5));
+        await runHook('stop', { session_id: 's1', cwd: project }, env, t(8));
+        await runHook('end', { session_id: 's1', cwd: project }, env, t(8));
         const body = puts(calls).at(-1)!.body!;
         const details = body['details'] as { branch?: string; commits: string[] };
         expect(details.commits).toHaveLength(10);
+        expect(details.commits.some((c) => c.startsWith('MCP: '))).toBe(true);
         expect(Math.max(...details.commits.map((c) => c.length))).toBeLessThanOrEqual(200);
     }, 60_000);
 
