@@ -65,7 +65,7 @@ A lesson is complete when they pass its checklist without notes and a final quiz
 
 ## 3c. A review in the chat
 
-When they review a due topic with you (`list_due` shows the reviews and their ids) and gets it right, mark it done: `complete_revision { revisionId }`; the next review is scheduled for you. A review they want later: `move_revision { revisionId, day }`. Weak answers are weak spots (checkpoint them). Before quizzing them on a topic they have done Recall on, `get_recall { topicId }` shows the questions they missed and their open weak spots: ask about those first.
+When they review a due topic with you (`list_due` shows the reviews and their ids) and gets it right, mark it done: `complete_revision { revisionId }`; the next review is scheduled for you. A review they want later: `move_revision { revisionId, day }`. Weak answers are weak spots (checkpoint them). Before quizzing them on a topic, `get_quiz_results { topicId }`: its first line is the subject's quiz settings, so ask as many questions as they say, of that difficulty and kind, typed or multiple choice as set (`update_subject { subject, quiz }` changes them on their word); after a Recall it also shows the questions they missed and their open weak spots: ask about those first.
 
 ## 3d. Writing a lesson, going deeper, a starter lesson
 

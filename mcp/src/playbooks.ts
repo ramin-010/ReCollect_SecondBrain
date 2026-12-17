@@ -31,8 +31,8 @@ export const PLAYBOOKS: readonly Playbook[] = [
         triggers: ['quiz me', 'test me', 'test my knowledge', 'review a lesson', 'revise with me', 'ask me questions', 'drill me', 'flashcards'],
         steps: [
             '1. list_due: the reviews due today with their doc and review id (or search_docs for the lesson they name).',
-            '2. read_doc the lesson; get_quiz_results for its topic: the questions they missed before and their open weak spots.',
-            '3. Ask 4-6 questions, weak spots first, one at a time; let them answer before you explain.',
+            '2. read_doc the lesson; get_quiz_results for its topic: this subject’s quiz settings, the questions they missed before, their open weak spots.',
+            '3. Ask as many questions as the settings say (4-6 when it gives none), of that difficulty and kind, typed or multiple choice as set; weak spots first, one at a time; let them answer before you explain.',
             '4. When they have reviewed it with you: complete_revision with the review id (the next one is scheduled). Another day instead: move_revision.',
             '5. checkpoint with kind "review", the score and the weak spots found or cleared.',
         ].join('\n'),

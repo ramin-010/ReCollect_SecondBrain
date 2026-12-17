@@ -1,11 +1,13 @@
 // TOOL_ACCESS_PLAN §4.7 (11-27): the tools that were missing. Their pocket (quick private notes on Home): read,
 // changed and deleted only while they allow chats at it (Settings › Agents; off by default, and then each answers that
 // it is private and changes nothing). Subjects: renamed or described; an empty one deleted at once, one that holds
-// topics, notes or docs only asks (a card on Home for their tap). Every change is undoable from Home.
+// topics, notes or docs only asks (a card on Home for their tap). Every change is undoable from Home. QUIZ_TESTS_PLAN
+// stage 2 (12-18): a subject's quiz settings are set here too (update_subject's quiz).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { plural, quote, withUndo } from '../format.js';
+import { plural, quizValues, quote, withUndo } from '../format.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
+import type { QuizSettings } from '../types.js';
 
 interface PocketNote {
     id: string;
@@ -85,15 +87,39 @@ export function registerPocketTools(server: McpServer, ctx: ToolContext): void {
         ctx,
         'update_subject',
         {
-            title: 'Rename or describe a subject',
-            description: 'Rename a subject (a course) or set its description. A name they already have is refused.',
-            input: { subject: zSubjectRef, name: z.string().trim().min(1).max(100).optional().describe('The new name.'), description: z.string().max(500).nullable().optional().describe('null clears it.') },
+            title: 'Rename a subject, describe it, or set its quiz settings',
+            description:
+                'Rename a subject (a course) or set its description. A name they already have is refused. quiz sets its quiz settings, which every quiz and test of the subject follows (yours too): send only the values to change; null puts back every default.',
+            input: {
+                subject: zSubjectRef,
+                name: z.string().trim().min(1).max(100).optional().describe('The new name.'),
+                description: z.string().max(500).nullable().optional().describe('null clears it.'),
+                // QUIZ_TESTS_PLAN §6.1: the server checks the same ranges (PATCH /api/agent/subjects/:id).
+                quiz: z
+                    .object({
+                        count: z.number().int().min(3).max(15).optional().describe('Questions in a quiz or a test (default 5).'),
+                        examCount: z.number().int().min(5).max(30).optional().describe('Questions in an exam (default 15).'),
+                        difficulty: z.enum(['auto', 'easy', 'medium', 'hard']).optional().describe('Default auto: reviews get deeper each time, a test is medium, an exam hard.'),
+                        focus: z.enum(['mixed', 'concepts', 'applied']).optional().describe('The kind of question (default mixed): concepts recall and explain; applied asks to use it.'),
+                        answers: z.enum(['typed', 'choice']).optional().describe('Typed (default) or multiple choice.'),
+                        passMark: z.number().int().min(50).max(100).optional().describe('The percent a test or an exam must reach (default 70).'),
+                    })
+                    .strict()
+                    .nullable()
+                    .optional()
+                    .describe('Only the values to change; null puts back every default.'),
+            },
             annotations: CHANGES,
         },
-        async ({ subject, name, description }) => {
-            if (name === undefined && description === undefined) return 'Nothing to change: send name, description, or both.';
-            const r = await api.patch<{ id: string; name: string; description: string | null; editId: string | null }>(`/api/agent/subjects/${encodeURIComponent(subject)}`, { name, description });
-            const line = `${quote(r.name)}${r.description ? ` · ${quote(r.description, 120)}` : ''} · id ${r.id}`;
+        async ({ subject, name, description, quiz }) => {
+            if (name === undefined && description === undefined && quiz === undefined) return 'Nothing to change: send name, description or quiz.';
+            const r = await api.patch<{ id: string; name: string; description: string | null; editId: string | null; quiz?: QuizSettings; quizDefault?: boolean }>(
+                `/api/agent/subjects/${encodeURIComponent(subject)}`,
+                { name, description, quiz }
+            );
+            // An older server answers without the settings: say so rather than imply they were set.
+            const settings = quiz === undefined ? '' : r.quiz ? ` · quiz: ${quizValues(r.quiz)}${r.quizDefault ? ' (the defaults)' : ''}` : ' · this Kaaga server keeps no quiz settings yet';
+            const line = `${quote(r.name)}${r.description ? ` · ${quote(r.description, 120)}` : ''} · id ${r.id}${settings}`;
             return r.editId ? withUndo(`Subject ${line}.`, r) : `Nothing changed: subject ${line}.`;
         }
     );

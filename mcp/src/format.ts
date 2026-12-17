@@ -1,6 +1,6 @@
 // Compact text for agents (they pay per token): one line per thing, ids where the next call needs
 // them, dates as YYYY-MM-DD.
-import type { GoalForecast, Milestone, RevisionItem } from './types.js';
+import type { GoalForecast, Milestone, QuizSettings, RevisionItem } from './types.js';
 
 /**
  * TOOL_ACCESS_PLAN §12.3: a write's last line names the way back, so a chat asked to take its change back does it
@@ -143,4 +143,18 @@ export function nextMilestoneText(m: Milestone | null | undefined): string {
 /** Comma-separated quoted names, or a fallback. */
 export function nameList(names: readonly string[], none = 'none'): string {
     return names.length > 0 ? names.map((n) => quote(n, 60)).join(', ') : none;
+}
+
+const QUIZ_DIFFICULTY: Readonly<Record<string, string>> = { auto: 'auto difficulty (a test medium, an exam hard)', easy: 'easy', medium: 'medium', hard: 'hard' };
+const QUIZ_FOCUS: Readonly<Record<string, string>> = { mixed: 'mixed kinds', concepts: 'concepts', applied: 'applied' };
+const QUIZ_ANSWERS: Readonly<Record<string, string>> = { typed: 'typed answers', choice: 'multiple choice' };
+
+/** QUIZ_TESTS_PLAN §6.1, a subject's quiz settings: "8 questions, hard, applied, typed answers, pass mark 80%; exam 15 questions". */
+export function quizValues(s: QuizSettings): string {
+    return `${s.count} questions, ${QUIZ_DIFFICULTY[s.difficulty] ?? s.difficulty}, ${QUIZ_FOCUS[s.focus] ?? s.focus}, ${QUIZ_ANSWERS[s.answers] ?? s.answers}, pass mark ${s.passMark}%; exam ${s.examCount} questions`;
+}
+
+/** The line a quiz starts from, worded as the server's settingsLine: "Quiz settings for System Design: 8 questions, …". */
+export function quizSettingsLine(s: QuizSettings, subject: string | null): string {
+    return `${subject ? `Quiz settings for ${subject.replace(/\s+/g, ' ').trim()}` : 'Quiz settings (no subject, so the defaults)'}: ${quizValues(s)}.`;
 }

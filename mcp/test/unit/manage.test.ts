@@ -165,6 +165,27 @@ describe('manage tools', () => {
         expect((await h.call('get_sharing', { docId: DOC })).text).toBe('"Heaps": published since 2026-11-15 (http://localhost:3005/p/heaps-k7m2x9q4hz3a) · Asha (can edit) · asking to edit: Ravi.');
     });
 
+    // QUIZ_TESTS_PLAN stage 2: the answer starts with the quiz settings to follow (an older server sends none: above).
+    it('get_quiz_results starts with the quiz settings: a doc’s from its topic, a subject’s from the subject list', async () => {
+        const SETTINGS = { count: 8, examCount: 15, difficulty: 'hard', focus: 'applied', answers: 'typed', passMark: 80 };
+        const LINE = 'Quiz settings for System Design: 8 questions, hard, applied, typed answers, pass mark 80%; exam 15 questions.';
+        h = await all({
+            [`GET /api/topics/${DOC}/recall`]: ok({ topic: { _id: 'top1', title: 'Heaps', docId: DOC }, subject: { _id: 's1', name: 'System Design' }, settings: SETTINGS, sets: [], weakSpots: [] }),
+            'GET /api/subjects': ok([
+                { _id: 's1', name: 'System Design', description: null, quizSettings: SETTINGS, quizDefault: false },
+                { _id: 's2', name: 'DSA', description: null },
+            ]),
+        });
+        expect((await h.call('get_quiz_results', { docId: DOC })).text).toBe(`${LINE}\nRecall on "Heaps":\nNo finished Recall session yet.\nNo open weak spots.`);
+        expect(h.requests.at(-1)).toMatchObject({ path: `/api/topics/${DOC}/recall`, query: { by: 'doc' } });
+        const bySubject = `${LINE}\nA lesson's past quizzes and weak spots: get_quiz_results with its topicId (get_path lists them).`;
+        expect((await h.call('get_quiz_results', { subject: 'system design' })).text).toBe(bySubject);
+        expect((await h.call('get_quiz_results', { subject: 's1' })).text).toBe(bySubject);
+        expect((await h.call('get_quiz_results', { subject: 'DSA' })).text).toBe('"DSA" · id s2: this Kaaga server keeps no quiz settings yet.');
+        expect(await h.call('get_quiz_results', { subject: 'Art' })).toEqual({ text: 'No subject named "Art". Subjects: "System Design", "DSA".', isError: true });
+        expect((await h.call('get_quiz_results', { topicId: 'top1', subject: 'DSA' })).isError).toBe(true);
+    });
+
     it('spread_backlog spreads at once (Undo), only asks over 20, and says when nothing is overdue', async () => {
         h = await all({
             'POST /api/revisions/spread': [

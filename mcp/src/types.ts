@@ -207,6 +207,22 @@ export interface Subject {
     name: string;
     description: string | null;
     topics?: Array<{ _id: string; title: string; docId: string | null }>;
+    /** QUIZ_TESTS_PLAN §5.1: the six effective values, and whether they are all the defaults (absent from an older server). */
+    quizSettings?: QuizSettings;
+    quizDefault?: boolean;
+}
+
+/** QUIZ_TESTS_PLAN §4.1: a subject's quiz settings, every value effective (the defaults where none is set). */
+export interface QuizSettings {
+    /** Questions in a quiz or a test: 3-15 (default 5). */
+    count: number;
+    /** Questions in an exam: 5-30 (default 15). */
+    examCount: number;
+    difficulty: 'auto' | 'easy' | 'medium' | 'hard';
+    focus: 'mixed' | 'concepts' | 'applied';
+    answers: 'typed' | 'choice';
+    /** The percent a test or an exam must reach: 50-100 (default 70). */
+    passMark: number;
 }
 
 export interface ChainRevision {

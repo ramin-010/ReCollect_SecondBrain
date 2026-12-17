@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { ApiError } from '../api.js';
 import { ToolError } from '../errors.js';
 import { KIND_WORDS, kindOfWord } from '../folders.js';
-import { comingDays, dayOf, plural, quietly, quote, withUndo } from '../format.js';
+import { comingDays, dayOf, nameList, plural, quietly, quizSettingsLine, quote, withUndo } from '../format.js';
+import { findSubject, listSubjects } from '../subjects.js';
 import { userTimeZone } from '../timezone.js';
-import type { DocFolderDeleted, DocFolderMade, DocFolderRenamed, DocTree, DocTreeNode, DocUpdated, TopicByDoc, TopicCreated } from '../types.js';
+import type { DocFolderDeleted, DocFolderMade, DocFolderRenamed, DocTree, DocTreeNode, DocUpdated, QuizSettings, TopicByDoc, TopicCreated } from '../types.js';
 import { parseScheduleText, SAME, SCHEDULE_FORMS, type ScheduleRule } from '../schedule.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
@@ -104,6 +105,9 @@ const howItRings = (r: Reminder) => `${r.ring ? 'rings' : 'silent'}${r.repeat ? 
 
 interface RecallResults {
     topic: { _id: string; title: string; docId: string | null };
+    /** QUIZ_TESTS_PLAN §5.3: the topic's subject and its quiz settings (absent from an older server). */
+    subject?: { _id: string; name: string } | null;
+    settings?: QuizSettings;
     sets: Array<{
         finishedAt: string;
         cycle: number;
@@ -688,15 +692,25 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         ctx,
         'get_quiz_results',
         {
-            title: 'Recall results',
-            description: "A topic's last Recall sessions: grades, the questions they missed with the grader's words, open weak spots. To quiz them on what they get wrong. topicId, or docId.",
-            input: { topicId: zId('topic').optional(), docId: zDocId.optional() },
+            title: 'Quiz settings and Recall results',
+            description:
+                "A topic's last Recall sessions: grades, the questions they missed with the grader's words, open weak spots. To quiz them on what they get wrong. topicId, or docId. First comes the quiz settings to follow (the subject's: how many questions, difficulty, kind, typed or multiple choice, pass mark); subject (its name or id) answers those settings alone.",
+            input: { topicId: zId('topic').optional(), docId: zDocId.optional(), subject: z.string().trim().min(1).max(100).optional().describe('A subject, by its id or name: its quiz settings.') },
             annotations: READ_ONLY,
         },
-        async ({ topicId, docId }) => {
-            if (!topicId === !docId) throw new ToolError('Give topicId or docId, one of them.');
+        async ({ topicId, docId, subject }) => {
+            if ([topicId, docId, subject].filter((v) => v !== undefined).length !== 1) throw new ToolError('Give topicId, docId or subject, one of them.');
+            // QUIZ_TESTS_PLAN stage 2: a subject's settings, from the subject list (its id first, then its name).
+            if (subject !== undefined) {
+                const subjects = await listSubjects(api);
+                const s = subjects.find((x) => x._id === subject) ?? findSubject(subjects, subject);
+                if (!s) throw new ToolError(`No subject named ${quote(subject, 60)}. Subjects: ${nameList(subjects.map((x) => x.name))}.`);
+                if (!s.quizSettings) return `${quote(s.name)} · id ${s._id}: this Kaaga server keeps no quiz settings yet.`;
+                return `${quizSettingsLine(s.quizSettings, s.name)}\nA lesson's past quizzes and weak spots: get_quiz_results with its topicId (get_path lists them).`;
+            }
             const r = await api.get<RecallResults>(topicId ? `/api/topics/${topicId}/recall` : `/api/topics/${docId}/recall?by=doc`);
-            const lines = [`Recall on ${quote(r.topic.title)}:`];
+            const lines = r.settings ? [quizSettingsLine(r.settings, r.subject?.name ?? null)] : [];
+            lines.push(`Recall on ${quote(r.topic.title)}:`);
             if (r.sets.length === 0) lines.push('No finished Recall session yet.');
             for (const s of r.sets) {
                 lines.push(`- ${s.finishedAt.slice(0, 10)} · review ${s.cycle} · ${s.result ?? 'no result'} (${s.counts.strong} strong, ${s.counts.partial} partial, ${s.counts.weak} weak)`);

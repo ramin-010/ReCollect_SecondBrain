@@ -43,11 +43,37 @@ describe('subjects', () => {
             'POST /api/agent/subjects/DSA/delete': ok({ id: 's1', name: 'DSA', deleted: false, asked: true, text: 'Delete the subject "DSA" with 2 topics, 1 doc and 0 notes (undo for 7 days)' }),
         });
         expect((await h.call('update_subject', { subject: 'DSA', name: 'Algorithms' })).text).toBe(`Subject "Algorithms" · id s1.\n${UNDO_OF('e1')}`);
-        expect((await h.call('update_subject', { subject: 'DSA' })).text).toBe('Nothing to change: send name, description, or both.');
+        expect((await h.call('update_subject', { subject: 'DSA' })).text).toBe('Nothing to change: send name, description or quiz.');
         expect((await h.call('delete_subject', { subject: 'Scratch' })).text).toBe(`Deleted the empty subject "Scratch".\n${UNDO_OF('e2')}`);
         expect((await h.call('delete_subject', { subject: 'DSA', reason: 'done with it' })).text).toBe(
             '"DSA" holds topics, notes or docs, so it waits for their tap: a card on Home says "Delete the subject "DSA" with 2 topics, 1 doc and 0 notes (undo for 7 days)". Nothing is deleted until they tap "Do it".'
         );
         expect(h.requests.at(-1)!.body).toEqual({ reason: 'done with it' });
+    });
+
+    // QUIZ_TESTS_PLAN stage 2: quiz sets the subject's quiz settings; the answer says them all.
+    it('quiz: only the values sent, null for the defaults; the answer lists the settings; an older server says it keeps none', async () => {
+        const QUIZ = { count: 8, examCount: 15, difficulty: 'hard', focus: 'applied', answers: 'typed', passMark: 80 };
+        const DEFAULTS = { count: 5, examCount: 15, difficulty: 'auto', focus: 'mixed', answers: 'typed', passMark: 70 };
+        h = await connect({
+            'PATCH /api/agent/subjects/*': [
+                ok({ id: 's1', name: 'System Design', description: null, quiz: QUIZ, quizDefault: false, editId: 'e1' }),
+                ok({ id: 's1', name: 'System Design', description: null, quiz: DEFAULTS, quizDefault: true, editId: 'e2' }),
+                ok({ id: 's1', name: 'System Design', description: null, editId: null }),
+            ],
+        });
+        expect((await h.call('update_subject', { subject: 's1', quiz: { count: 8, difficulty: 'hard', focus: 'applied', passMark: 80 } })).text).toBe(
+            `Subject "System Design" · id s1 · quiz: 8 questions, hard, applied, typed answers, pass mark 80%; exam 15 questions.\n${UNDO_OF('e1')}`
+        );
+        expect(h.requests.at(-1)!.body).toEqual({ quiz: { count: 8, difficulty: 'hard', focus: 'applied', passMark: 80 } });
+        expect((await h.call('update_subject', { subject: 's1', quiz: null })).text).toBe(
+            `Subject "System Design" · id s1 · quiz: 5 questions, auto difficulty (a test medium, an exam hard), mixed kinds, typed answers, pass mark 70%; exam 15 questions (the defaults).\n${UNDO_OF('e2')}`
+        );
+        expect(h.requests.at(-1)!.body).toEqual({ quiz: null });
+        expect((await h.call('update_subject', { subject: 's1', quiz: { count: 8 } })).text).toBe('Nothing changed: subject "System Design" · id s1 · this Kaaga server keeps no quiz settings yet.');
+        // Out of range, or a value it doesn't know, never reaches the server.
+        expect((await h.call('update_subject', { subject: 's1', quiz: { count: 40 } })).isError).toBe(true);
+        expect((await h.call('update_subject', { subject: 's1', quiz: { questions: 8 } })).isError).toBe(true);
+        expect(h.requests).toHaveLength(3);
     });
 });
