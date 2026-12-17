@@ -201,3 +201,40 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 1. **F2:** one level of folders. Say so if you want folders inside folders now.
 2. **F7:** folders above loose docs, A to Z, no manual order.
 3. After this, **bug 14** (an agent's way to take a doc off its course path) is what makes the seven AlgoMaster docs leave the System Design path.
+
+## 11. As built
+
+### Stage 1 (12-18 night, Opus)
+
+**Commits** (not pushed): backend `faad0b3`, recollect `6981118`, this section in the root repo.
+
+**Migration** `20261218120000_doc_folders`: dumped first (`npm run db:dump`), written by `prisma migrate diff`, applied to the dev database (`npm run db:deploy`) and to `recollect_test_fable` (the test setup's `migrate deploy`). The unique index on `("userId", lower("name"))` **is in it**: on a throwaway database with every migration applied, `prisma migrate diff --exit-code` answered 0 (an empty diff). The service checks the name too, under the tree lock.
+
+**Tests** (the run after the last change):
+- `backend/tests/integration/doc-folders.test.ts` 11/11. It covers make, rename and delete (names tidied, 1-80 characters, A to Z); the same name in another case is 409 `FOLDER_EXISTS`; another user's folder is 404 everywhere; filing keeps `updatedAt` and the list order; a page is lifted to the top first; a move inside a doc clears the folder; a move to the top with a folder sets it; delete and Undo's POST with the old id; `docIds` rules; a collaborator's `folderId: null` and 403; trash and restore, also after the folder was deleted; an agent's move undone on Home; 401 and a token's 403.
+- With `doc-pages`, `agent-doc-pages`, `docs`, `agent-docs` and `manager-tools`: 70/70 in one run. Unit `agentWrites` 4/4.
+- Backend `tsc -p .` 0; the test config keeps its 13 older errors, none in these files. App `tsc` 0.
+- eslint is clean on the changed files, apart from `docApi.ts`'s two older `no-explicit-any` errors (lines that were there before).
+- Impeccable detect: 6 advisories, all on older lines of `doc-pages.css`.
+- Browser walk `recollect/tests/shots/doc-folders.mjs` on the QA account: 19/19 checks. It walks New folder (Enter saves, a taken name says so), Move to… into the folder, closed and open, Delete folder with Undo, `/docs?folder=<id>`, the Move dialog's "it is here", and Top level with its Undo. Its folder is deleted at the end, so QA is as it was.
+
+**Screens** (`screens/`, 1536×730 at 1.25):
+- Light: 994 the closed folder, 995 open, 996 Move to… with Folders, 997 the delete toast with Undo.
+- Dark: 998 closed, 999 open through `/docs?folder=<id>`, 1000 Move to… on a doc in the folder ("it is here"), 1001 the delete toast.
+- The demo folder is "Coding practice" (Binary search, Monotonic stack, Sliding window). QA already has a page titled "Practice problems", and "Reading notes" is left free for his own walk.
+
+**How the build differs from the plan:**
+1. **"New doc here"** makes an Untitled doc in the folder and opens it, as "Add a page inside" does. NewDocDialog's Folder select is §6.3 (stage 2), which switches this item to open the dialog with the folder chosen.
+2. **The agent Undo of a move is done here, not in stage 3**, because §4.2 says every Undo that replays a move puts the folder back. `undo.parent.from` and `.to` carry `folderId`. The replay puts a doc back into its folder while that folder exists, and skips the move back when the doc's folder changed since (older rows without it are not checked). `placeAt` restores the folder after a failed agent update. Stage 3 needn't redo this.
+3. **The folder kinds' Undo entries** in `agentEdits.service.ts` refuse with 409 until stage 3 writes the real ones. `tests/unit/agent/agentWrites.test.ts` lists the three kinds in `AHEAD_OF_ROUTES`. **Stage 3 must empty it**: the test fails once a route writes a listed kind.
+4. **`PATCH /api/docs/:id` with `folderId` and no `parentId`** means the top level, for a folder and for `null` alike, so `{ folderId: null }` lifts a page out. A parent with a folder is 400.
+5. **POST `docIds`:** only his own top-level docs are filed (live or in the trash); any other id is skipped without an error. A plain create takes a doc out of another folder. A restore (`id` given) puts back only the docs still in no folder. A taken `id` is 409 `FOLDER_EXISTS` ("That folder exists already"), whoever owns it. DELETE's `docIds` include docs in the trash, so Undo also restores their folder.
+6. **The folder row:** "N docs" sits after the name on the same line (as the trash rows' "with N pages inside"), so every row stays 40 px. An empty folder says "0 docs" and shows no time. The whole row is one button that opens it; the chevron is its mark. A folder made in the library opens at once, showing its empty line.
+7. **Move to… labels:** small group labels "Folders" and "Docs" (the rail's "Subjects" style); the search says "Find a folder or a doc". The toasts read "Moved to “X”", and "Moved out of “X”" for Top level from a folder.
+8. **Locking and errors:** the folder writes take `lockTrees` (the doc-tree lock), so a delete never interleaves with a move into the folder. `/api/doc-folders` errors are `{ message, code }` (`INVALID_INPUT`, `NOT_FOUND`, `FOLDER_EXISTS`).
+
+**Stage 2 should know:**
+- The library loads the folders into the doc store: `useDocStore().folders` / `setFolders`, and `Doc.folderId`.
+- `folderOf(nodes, folders, id)` is in `lib/docs/tree.ts`. `docApi` has `listFolders`, `createFolder`, `renameFolder`, `deleteFolder`, and `createDoc({ folderId })`.
+- `tests/shots/doc-folders.mjs` exists: extend it for stage 2's walk, with numbers from STATE §7's next free one, and match names exactly (the QA page "Practice problems").
+- Nothing in this stage dispatches `docs:library`; the sidebar's section adds that.
