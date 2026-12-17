@@ -288,3 +288,72 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 4. **Q9:** a passed test only offers to mark the due review done.
 5. **Q10:** "mastered" keeps meaning "the reviews are finished". Should it also need a passed test? That would change Home's and Progress's counts, so it is left for his word.
 6. **The real-model check** (about $0.50-0.80 of the $3 left in the test budget): yes or no, after the build.
+
+## 11. As built
+
+### Stage 1: settings, honoured by the review quiz (12-18 night, Opus)
+
+**Commits:**
+- backend `b46a226`: the migration, `quizSettings.ts`, the request and the parser, the review quiz and the batch, both PATCH routes, the unit tests.
+- backend `37f72c7`: the integration tests.
+- recollect `d3da3a4`: the dialog and its entry.
+- The backend went in two commits on purpose. A third worker started on `services/agent/*` and the `AHEAD_OF_ROUTES` list mid-stage, so the server part was committed while those files held only this stage's hunks.
+
+**Migration** `20261218130000_quiz_tests` (additive, after `doc_folders`):
+- Everything in §3, plus the CHECK `RecallSet_review_has_revision`, added by hand.
+- `RecallSet.revision` keeps `onDelete: Cascade`.
+- Applied to dev and to `recollect_test_quiz`. `prisma migrate diff` after the deploy is empty.
+
+**Tests**, all run after the last change, no real AI call:
+- Unit: `quizSettings`, `prompts`, `output`, `agentWrites` 54/54. Today's question-task text is pinned as two literals that were checked against the code before the change.
+- Integration (`recollect_test_quiz`): `recall` + `tool-access` 34/34, and the neighbours `learning-items`, `coach`, `buddy-recall` 30/30.
+- Backend typecheck 0 (both halves). App: `tsc` 0, eslint clean on the changed files.
+- Browser walk `recollect/tests/shots/quiz-settings.mjs`: 13/13 checks on dev, QA account, subject DSA. It checks the server's stored values after Done, that Cancel saves nothing, that the dark dialog opens on the saved values, that Reset then Done stores null, that the rows stay put, and that QA is left on the defaults.
+
+**Screens** (1002-1005 were taken by another worker):
+- 1006 `quiz-settings-defaults-light`
+- 1007 `quiz-settings-changed-light`
+- 1008 `quiz-settings-defaults-dark`
+- 1009 `quiz-settings-changed-dark`
+
+**Where the build differs from the plan:**
+1. **Route:** the app's subject route is `PATCH /api/subjects/:id`. The plan wrote `/api/learning/subjects/:id`, but learning routes are mounted at `/api`.
+2. **What makes a ready set stale:** only a different count, difficulty or kind of question, compared on effective values. A new pass mark, exam count or answers setting never pays for a rewrite; stage 5 adds `answers` to `sameReviewQuiz`. When the rewrite can't run (review not pending, no AI, the cap, a failed or unreadable call), the stale set opens as it is: a usable set never becomes a 4xx/5xx. The rewrite takes over the same row, only while it is still live and unanswered, under the revision lock plus that set's row lock.
+3. **A review asks only for non-default values:**
+   - "Write exactly N questions." appears only when the count isn't 5. A subject at 5 keeps "3 to 5", and `max` stays 5.
+   - Auto difficulty and Mixed add no line.
+   - The Difficulty and Kind of question lines sit just before the last line, one line each.
+   - A named difficulty drops the review-4 "Ask at the deepest level." line, which would contradict "Difficulty: easy."
+4. **`settingsFor` and `settingsLine`:**
+   - `settingsFor(userId, { topicId?, captureId?, docId?, subjectId? })` returns `{ subjectId, subject, settings }`. A doc goes through `lessonOf`, which covers the doc itself.
+   - `settingsForRevision` reads the `subjectId` that `recallRevisionInclude` now selects.
+   - `settingsLine` says "auto difficulty (a test medium, an exam hard)" and, with no subject, "Quiz settings (no subject, so the defaults): …".
+5. **The patch schema:** `zQuizSettingsPatch` is strict, so an unknown key is a 400. A `quiz` or `quizSettings` that is a string is a 400 too.
+6. **The agent PATCH:**
+   - The edit's `before` holds `quizSettings` only when the settings changed, so undoing a rename never puts back settings changed since.
+   - The answer adds `quiz` (the six effective values) and `quizDefault`; `editId` is null when nothing changed.
+   - The summaries are "changed its quiz settings" and "put its quiz settings back to the defaults".
+   - `subjectOf` now returns `quizSettings` too.
+7. **Smallest guards for a set without a revision** (none exists yet):
+   - `serializeRecallSet.revisionId` stays a string, `''` for such a set.
+   - `finishRecall` refuses one with 409 `NOT_A_REVIEW` until stage 4 branches on `kind`.
+   - The coach titles one "Review".
+   - Answers read the weak spots' topic only through a revision.
+   - The `kind: 'review'` filters are still stage 3's.
+8. **`test_record`'s Undo** is `notYetUndoable` in `agentEdits.service.ts`, and `agentWrites.test.ts` lists it in `AHEAD_OF_ROUTES`. Stage 3 replaces both.
+9. **Earlier questions** already include a lesson's sets by `topicId` (an OR with the revision's item).
+10. **The app:**
+    - **The entry:** a quiet text button "Quiz settings" beside "Notes · N" on one line under the path's summary. The path's head has no ··· menu, and the rail's subject menu was left alone.
+    - **Labels:** the kind row is called **Kind of question**; the plan's "Questions" would read like "Questions in a quiz".
+    - **Steppers:** the exam count and the pass mark step by 5. `RcStepper` gained an optional `display` prop for the visible value only.
+    - **Answers:** while Multiple choice is chosen, a muted line says quizzes still ask for typed answers. Stage 5 removes it. The value is stored but has no effect until then.
+    - **Position:** the dialog is held from its top (14vh), not centred, so a muted line coming or going never moves a row under the pointer.
+    - **Loading:** the dialog reads the subject fresh from `GET /api/subjects` each time it opens.
+    - **Saving:** Done sends only the changed keys; every value back at its default sends null.
+
+**What stage 2 should know:**
+- `PATCH /api/agent/subjects/:id { quiz }` is built and tested (patch, null, Undo). The answer carries `quiz` and `quizDefault`; a 400's message names the key (e.g. `quiz.count: …`).
+- An agent can read every subject's effective settings from `GET /api/subjects` (token scope `read`, already in `tokenRoutes.ts`): `quizSettings` (six values) and `quizDefault` per subject.
+- `GET /api/topics/:id/recall` does not carry settings yet; that is §5.3, stage 3.
+- The backend's `settingsLine` gives the agent wording, but mcp formats its own text, so mirror it there or add the line to an answer.
+- The web and code tool lists must keep their sizes (§6). Run `find.test.ts` from PowerShell; another worker is changing `mcp/` tonight, so check `git status` before staging.
