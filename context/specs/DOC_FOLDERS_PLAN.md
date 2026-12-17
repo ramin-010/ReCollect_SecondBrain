@@ -239,6 +239,50 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 - `tests/shots/doc-folders.mjs` exists: extend it for stage 2's walk, with numbers from STATE §7's next free one, and match names exactly (the QA page "Practice problems").
 - Nothing in this stage dispatches `docs:library`; the sidebar's section adds that.
 
+### Stage 2 (12-18 night, Opus): the rest of the app
+
+**Commits** (not pushed): backend `a1d2fda`, recollect `bb8d7fc`; this section in the root repo.
+
+**Tests** (the runs after the last change):
+- Backend `tests/integration/doc-folders.test.ts` 14/14. Its three new tests: the trail's folder (a doc, a page two levels in, a loose doc, a collaborator, after a rename, after the doc leaves its folder); a search hit's path in the library's and the agents' answers (the folder once; the library's answer has no `folder` field; a collaborator's path has no folder); the export's `docFolders` and `folderId`s, with another person's folder left out.
+- With `agent-doc-folders`, `agent-docs`, `account-export`, `docs` and `doc-pages`: 70/70 in one run. Typecheck 0, both halves.
+- App `tsc` 0. eslint is clean on the changed files and the walk, apart from `docApi.ts`'s two older `no-explicit-any` errors.
+- Browser walk `recollect/tests/shots/doc-folders.mjs`, full run with `SHOTS_FROM=1010`: **45/45 checks** (stage 1's 23, stage 2's 22), no page errors, QA left as it was. Stage 1's pictures 994-1001 were not made again.
+  - The folder holds two demo docs. A doc in it reads `Docs / Coding practice / Binary search`, and the Library tab lists the folder (open, its two docs, View folder) above Subjects.
+  - Top level from the doc's own Move to… takes the folder out of the trail and the doc out of the sidebar's folder at once; its Undo brings both back.
+  - The folder's crumb opens the library at the folder, open. Ctrl K's Find says "in Coding practice".
+  - New doc here opens New doc with the folder chosen; its select lists "No folder" first. Create doc makes the doc in the folder, with the folder in its trail. The plain New doc starts in none.
+  - Dark: the doc page, then Delete folder and its Undo.
+  - At 390: the one link back is the folder, and the phone library says "in Coding practice · Edited 15 Nov".
+
+**Screens** (`screens/`, 1536×730 at 1.25):
+- 1010: the doc page's trail with the folder, and the Library tab's Folders (light). 1011: the same in dark.
+- 1012: Ctrl K's Find, "in Coding practice".
+- 1013: New doc opened by New doc here with the folder chosen (light). 1014: the same in dark. 1015: its Folder select open.
+- The 390 looks were not numbered.
+
+**How the build differs from the plan:**
+1. **The search's folder moved into the shared search.** It is now in `withPaths` (`docSearch.service.ts`), which also gives each hit `folder { id, name }`. `searchDocsForAgent` reads both from there (stage 3's `foldersOf` is gone), so agents still see the folder once: `agent-doc-folders` pins the paths. The library's route (`GET /api/docs/search`) leaves `folder` out, so its answer changes only in `path`.
+2. **The export's list is `docFolders`**, because a bare "folders" reads as project folders on his PC. Each doc gains `folderId`. `EXPORT_VERSION` stays 1, since fields were only added.
+3. **The doc page reads its place again on `docs:library`** (trail, folder, `parentId` and `folderId` only), and Move to… sends that event after a move and after its Undo. Without this, the trail stayed as it was after a move from the doc's own menu; that was already so for pages before folders.
+4. **Under 640 px**, a doc in a folder with no doc above it shows "‹ <folder>" as its one link back. The plan said nothing for narrow.
+5. **New doc's Folder select sits after "Revise this"**, so the subject and its switch stay together. It reads "Add to a folder" while none is chosen, like "Add to a subject". Its options are "No folder", then his folders A to Z.
+6. **"From a solved problem" files the note after the server writes it** (PATCH `folderId`). This path was not walked: it needs a paid AI call.
+7. **The sidebar's Folders section:**
+   - It shows only when he has folders.
+   - A folder is open when the doc on screen sits in it through the top of its trail. The open state follows the doc, so the folder closes when that doc leaves it.
+   - Inside: his top-level docs, pinned first then last edited (the library's default order), then "View folder" (`/docs?folder=<id>`), as a subject has "View subject".
+8. **The walk:**
+   - Stage 2 makes its folder and files the two docs through the API, because stage 1 walks that by hand. Stage 1's "New doc here" check moved to stage 2, since that item now opens the dialog.
+   - `PART=1|2` runs one stage. `SHOTS_FROM=<n>` makes no picture numbered below n.
+   - It now waits for the Move dialog's lists to load before moving the pointer to a row. Early runs did not, and two stray clicks filed a QA demo doc inside another doc: "Binary search" into "Backtracking templates", then "DP: 0/1 knapsack" into "Binary search". Both were put back at the top level, with `updatedAt` unchanged.
+   - At the end it moves any demo doc found inside another doc back to the top level, and reports that as a failure.
+
+**What stage 4 should know:**
+- `DocPage.tsx` changed only in the trail (its crumbs) and the place read again on `docs:library`. No editor code changed, so §8's rule should not need the editor tests; that is stage 4's call.
+- A folder made in another tab reaches the Library tab on its next load, or on the next `docs:library` in this tab (§9).
+- Still open from §8 stage 4: the dark and 390-wide screens of the library with a folder.
+
 ### Stage 3 (12-18 night, Opus): agents
 
 **Commits** (not pushed): backend `3fb41ab`; this section in the root repo. **The `mcp/` part is built and tested but not committed**, because `find.test.ts` misses its held gate by one query (below). It waits in the root repo's working tree: `mcp/src/server.ts`, `src/cards.ts`, `src/tools/manage.ts`, `src/tools/docs.ts`, `src/types.ts`, `README.md`, `skills/kaaga-notes/SKILL.md`, `test/fixtures/find-queries.json`, `test/unit/catalogue.test.ts`, `test/unit/server.test.ts`, and the new `test/unit/folders.test.ts`. `mcp/dist` on dev is built from it (12-18 night), so dev's backend and Ask Kaaga already have the three tools.
