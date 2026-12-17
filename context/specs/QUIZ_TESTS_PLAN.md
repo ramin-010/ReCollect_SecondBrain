@@ -390,3 +390,62 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - The subject branch of `get_quiz_results` is the place for the summary: replace its second line.
 - find's held set has one first place to spare: 69 of 85. If "give me a test on this lesson" (held) misses first, 69 of 86 (80.2%) still passes; any further held miss then fails the gate. The playbook query "test me on caching, don't show the answers yet" answers `quiz_me` today; a `test_lesson` playbook may compete for it.
 - The skill's wrong tool name (§2's last bullet) is fixed already.
+
+### Stage 3: a test his chat runs; the results in the app (12-18 night, Opus)
+
+**Commits:**
+- backend `eb565fd`: the percent and verdict, `POST /api/agent/tests` with its Undo, the three readers, the `kind: 'review'` filters, the subject deletion, the tests.
+- root `92cfc8b`: `record_test`, `get_quiz_results` by doc, topic and subject, `get_path`'s marks, the playbooks `test_lesson` and `subject_exam`, cards, README, `LIFECYCLE`, find queries, the kaaga-study skill's §3b.
+- recollect `53897e0`: the doc's Test row and its history, the subject's line, Test results, the path rows' percents, the walk.
+
+**Tests**, all run after the last change, no AI call:
+- Backend unit: `outcome` (the percent and verdict at the edges: no questions, all partial, the mark exactly met, halves rounded in whole numbers), the rest of `tests/unit/recall`, `agentWrites` 118/118. Typecheck 0 (both halves).
+- Backend integration (`recollect_test_quiz`): `agent-tests.test.ts` (new) 10/10; with `manager-tools-2`, `paths`, `learning-items`, `coach`, `mirror`, `recall`, `tool-access`, `doc-pages`, `page-schedules`, `trash-topics` 112/112. Against the final mcp `dist`: `assistant-catalogue`, `assistant-doc`, `assistant-engine`, `tool-access`, `manager-tools-2`, `agent-tests` 32/32.
+- mcp: `manage`, `paths`, `catalogue`, `cards`, `server`, `find`, `study`, `learning`, `pocket`, `remote-door` 93/93; typecheck 0. Playbooks: `test_lesson` 961 and `subject_exam` 870 characters of 1,400.
+- find_tools on the web door: held first 81.4% (70 of 86), top 3 96.5%; whole first 86.5%, top 3 97.4% of 267; the playbook queries no miss (30). Every query's answer was taken before any change and compared after: no tool query's first answer changed, and no playbook query's playbook.
+- List sizes: code 40,051 of 42,000 and web 23,998 of 24,000 (unchanged: `record_test` is unlisted), `find_tools {}` 5,778 of 6,000.
+- App: `tsc` 0, eslint clean on the changed files; `tests/shots/test-results.mjs` 14/14 checks on dev (QA, no AI, makes nothing).
+
+**Live check on dev** through the MCP catalogue (a temporary script with its own `read` + `learning:write` token, agent name "Claude Code"; deleted after), QA account, DSA › "Sliding window": `get_quiz_results` (settings, "Tests on … none yet") → `record_test` (8 questions, two partial, one weak: "6 of 8 · 75% · passed (pass mark 70%)", the weak spot, "Their quiz settings ask for 5 questions", the due review) → `get_quiz_results` by doc (the test, scored by Claude Code, the three missed questions), by subject ("1 of 11 lessons passed") → `get_path` ("test 75% ✓") → `undo_edit` → gone. Then one test was recorded again and **left for the owner**: DSA › "Sliding window", 75%, passed, scored by Claude Code (set `cmxs7bhi4000etwxbyys6f4fa`, its Undo on Home › From your agent, edit `cmxs7bhib000otwxbvd164row`), with its weak spot on the lesson. The two revoked tokens and the two taken-back edit rows were deleted.
+
+**Screens** (QA, 1536×730 at 1.25):
+- 1020 `doc-test-row-light` (the doc's summary line)
+- 1021 `doc-test-history-light`
+- 1022 `subject-tests-line-light`
+- 1023 `test-results-dialog-light`
+- 1024 `doc-test-history-dark`
+- 1025 `subject-tests-line-dark`
+- 1026 `test-results-dialog-dark`
+- 1027 `doc-test-not-passed-light` (a newer fail over an older pass, from a route mock)
+
+**Where the build differs from the plan:**
+1. **The arithmetic:** the brief's sitting (8 questions, two partial, one weak) is 6 of 8 = 75%. The plan's example "6½ of 8 · 81%" is one partial. The live check and the kept test say 75%.
+2. **Undo:** `test_record`'s undo data is `{ setId, weakSpotIds, reopened }`. A weak spot it made goes while still open; one it opened again goes back to cleared with its old date; one open before, or cleared by him since, is left alone. With `weakSpotIds` alone, a spot that existed before would have been deleted.
+3. **No doc on the edit row:** a recorded test changes no doc, so the library's "From agents" and the doc's Agent row don't list it. Home › From your agent shows it with its Undo.
+4. **`testable`** also counts a lesson tested already, so "N of M lessons passed" never reads 3 of 2. A lesson's latest is keyed on its doc, never on `RecallSet.topicId`.
+5. **The readers** sit on the learning router (cookie and token `read`), not behind Recall's AI gates (a token is refused there, and a server with no key answers 503).
+6. **Weak spots:** a page's go on its lesson; an exam question with no lesson of the subject goes on the subject; a doc in no subject opens none (a weak spot needs a topic or a subject). Exam docIds that are no lesson of the subject come back as `notLessons`.
+7. **`record_test`'s answer** names a due review only when the test passed, adds "Their quiz settings ask for N questions…" when the count differs, and answers each exam lesson's share. A trashed doc is 404.
+8. **`get_quiz_results { docId }`** for a doc that is no topic's falls back to `GET /api/tests` (its settings and tests). Days are in the user's zone, read only when a test is shown. The review sittings' days are unchanged (UTC, as before).
+9. **The subject deletion** also snapshots every set's answers (`recallAttempt`), the reviews' too: before, an undone deletion brought review sets back without them. A sitting whose doc was deleted for good since comes back without it.
+10. **`get_path`'s marks** are built now. §6.1 put them in stage 6; the brief put them here.
+11. **Find:**
+    - Six playbook queries added (three a playbook, a third held), though the plan named none.
+    - `get_quiz_results`' card gained "exam results" and "lessons passed": it answers a subject's exams now, and the tune query "exam me on system design" answers it first.
+    - `test_lesson` has no bare "take a test" trigger ("take the pdf off my lesson note" took it), and `subject_exam` no bare "exam" ("example" holds it).
+12. **`LIFECYCLE`:** the row "test result" takes it back with `undo_edit` alone, and `record` joined the adding-tools pattern, so a future `record_*` tool needs a row.
+13. **The app:**
+    - The subject's line is a third quiet link beside Notes and Quiz settings, not a line of its own.
+    - The path row's percent reads " · test 75%" inside the title's link, as the page count does.
+    - One summary read feeds the line, the dialog and the rows, since the path's answer to a reorder or a status change carries no tests.
+    - "Not tested yet" shows only in the expanded properties.
+    - "A doc he owns with enough text" is not checked: nothing starts a test from the row yet.
+14. **The live check's order:** the screens show the kept test, taken after the check's own record, read, Undo and gone.
+
+**What stage 4 should know:**
+- `services/recall/tests.service.ts` holds `recordAgentTest` and `undoTestRecord`: `startTest` goes beside them. `finishRecall` still refuses a set without a revision (409 `NOT_A_REVIEW`): stage 4 branches on `kind`. `scorePct`, `testVerdict` and the `none` effect are in `outcome.ts`, and `parseStoredOutcome` keeps the new fields.
+- `GET /api/tests?docId=` answers `live` (an unfinished app test) and `review` (the doc's own review due today or earlier), ready for the sheet's resume and "Also mark today's review done".
+- `DocTestRow.tsx` is where "Take a test" goes, with the enough-text rule. DocProperties reads the tests in `load()`, which the sheet's `onFinished` already calls. `testWords.ts` has the words; `learningApi.getDocTests` and `getTestSummary` exist.
+- `answerRecall` reads the weak spots' topic only through a revision: a test needs its own (the doc's lesson, as `recordAgentTest` does).
+- An agent's recorded questions (kind `recall`, empty keys) count as earlier questions for the lesson, so an app test won't repeat them.
+- find's held set has one first place to spare: 70 of 86.
