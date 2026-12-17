@@ -1,0 +1,203 @@
+# Folders in the docs list
+
+_Plan written 2026-12-18 (Fable) from Ramin's task of 12-08. Status: **planned, not built.** Opus builds it; nothing here is built on Fable. One additive migration._
+
+## 0. What he asked, in his words
+
+His task in Kaaga (12-08, added from a claude.ai chat): "Kaaga: add parent groups (folders) in the docs list that can hold multiple docs, so related docs can sit together without being a course topic or a page inside one doc".
+
+The case behind it, read in his account on 12-18: on 12-08 a chat saved seven reading notes ("Scalability (AlgoMaster)", "Availability (AlgoMaster)", … "CAP Theorem (AlgoMaster)"). They belong together, but today the only two ways to keep docs together are wrong for them:
+- **Under a subject:** each doc becomes a topic on the course path. Those seven are now topics 2-4 and 20-23 of his System Design path, between his own planned lessons.
+- **As pages inside one doc:** they stop being docs of their own. They get a trail, the parent's reviews cover them, and the parent has to be a doc with a body.
+
+A folder is the third way: a named row in the docs list that holds docs and does nothing else.
+
+**What this plan does not fix (it is on his list as bug 14):** those seven docs stay topics on the System Design path after they are put in a folder. Taking a doc off its path exists in the app (a subject's path › a topic's menu › "Remove from path") but agents have no tool for it. That is its own task, lined up after this one.
+
+## 1. Decisions
+
+⚑ marks a call made for him that he may flip.
+
+| # | Decision | Why |
+|---|---|---|
+| F1 | **A folder is its own thing, not a doc.** A new table `DocFolder`; a doc points at its folder (`Doc.folderId`). | A folder made of a doc ("a doc with pages and no body") is what he has today and does not want: every reader that lists, searches, reviews or shares docs would have to skip it. |
+| F2 ⚑ | **One level.** A folder holds top-level docs; the pages inside those docs come along because they live in the doc. No folder inside a folder. | His words ask for a group "that can hold multiple docs". Nesting can be added later without changing this data (one more column). |
+| F3 | **A doc is in one folder or none.** Only a top-level doc has a folder. Moving a doc inside another doc takes it out of its folder; a page lifted to the top level lands outside every folder unless the move names one. | One place per doc, as with pages. |
+| F4 | **A folder is private to its owner.** Only his own docs go into his folders. Sharing, publishing and access stay per doc and are not changed by a folder. A person a doc is shared with sees it in their list as before, with no folder. | DOC_PAGES_PLAN D6/D7: access is per doc row, a tree has one owner. |
+| F5 | **A folder changes nothing about learning.** A doc in a folder can still be a topic on a path, have reviews, notes and pages. Folders never touch subjects, topics, reviews or the trash's sets. | "Without being a course topic." |
+| F6 | **Deleting a folder keeps its docs.** They go back to the top level; the toast's Undo makes the folder again with the same docs in it. | The safe reading of "delete"; trashing docs stays a separate, visible step. |
+| F7 ⚑ | **Folders sit above the loose docs in "All docs", A to Z.** Inside a folder, docs follow the list's own order (pinned first, then the chosen sort). No manual order. | Top-level docs have no stored order today (`Doc.position` is "unused at the top level"); folders-first is what a file list does. |
+| F8 | **No new page.** A folder is a row that opens in place. `/docs?folder=<id>` opens the library with that folder open and scrolled to. | Quiet; one list. |
+| F9 | **Agents use what they have.** `create_doc` and `move_doc` take a folder's id where they take a doc's id today (`parentId`); three small tools make, rename and delete folders. | His preference (12-08): create a doc where it belongs, never create outside and then move. And the web tool list has 15 characters free (§5.4). |
+
+Not in this plan: folders inside folders; dragging rows in the library (the library has no drag today; the sidebar's Pages tab keeps its own); folder icons or colours; a folder on the phone's native library; sharing a folder; taking a doc off its course path (bug 14).
+
+## 2. What exists today (read 12-18)
+
+- `Doc` (`backend/prisma/schema.prisma:255-318`) has `parentId`, `position` (only among the pages of one parent) and no folder, tag or subject field. A doc reaches a subject only through `Topic.docId`.
+- "Folder" in the schema and in MCP (`set_folder`, `FolderTracking`, `Project`) always means a project folder on his PC. **Name everything new `DocFolder` / `folder` of docs / `create_folder` and never reuse those.**
+- `GET /api/docs` (`doc.controller.ts:47` → `listAccessibleDocs`, `docs.service.ts:86-97`) returns every doc he can open, with no paging; the row shape is `DocListItemJson` (`db/serializers/doc.ts:130-152`). The library builds every view in the browser.
+- The library (`recollect/components/docs/library/DocsLibrary.tsx`): `treeMode = view==='all' && !searchText && !subjectFilter` (:230); `topRows` are docs without a parent he can open (:167-177); the top level sorts pinned first, then by the chosen sort (:244-255); open rows are kept in sessionStorage `rc-lib-open`. Row menu: Pin, Copy link, Add a page inside, Move to…, Move to trash (:833-851).
+- `MoveDocDialog.tsx` (`components/docs/pages/`) lists his own live docs plus "Top level".
+- `SidebarLibrary.tsx` (the doc page's "Library" tab) shows pinned docs and subjects; a doc that is neither never appears in it.
+- `moveDoc` (`services/docs/docTree.service.ts:328-365`) runs under `lockTrees` and writes one raw `UPDATE` of `parentId` and `position`.
+- MCP: `get_doc_tree` and `move_doc` (`mcp/src/tools/manage.ts:196-262`) are unlisted (reached through `find_tools` / `use_tool`); `create_doc` is listed on both doors. Measured 12-18: the code list is 40,038 of 42,000 characters, the web list 23,985 of 24,000.
+
+**Two stale lines found while reading, fixed in this build because the same files are edited:** the "no lesson inside a lesson" rule was withdrawn on 12-05 (REVISION_SCHEDULE_PLAN R1) and the server no longer enforces it, but `MoveDocDialog.tsx:71` still greys a lesson target with "a lesson can't sit inside a lesson", `move_doc`'s description (`manage.ts:243`) still says "A lesson can't go inside another lesson", and `moveDoc`'s docstring (`docTree.service.ts:324-326`) still lists the rule. Remove all three.
+
+## 3. Data (one migration, additive)
+
+`backend/prisma/migrations/20261218120000_doc_folders/migration.sql`. Follow `backend/docs/MIGRATION_CONVENTIONS.md` (`npm run db:dump` first, `prisma migrate diff`, the name must sort after `20261205120000_revision_schedules`). Dev and test databases only; production is his deploy.
+
+| Change | Meaning |
+|---|---|
+| New table `DocFolder` | `id` (cuid), `userId` → User `ON DELETE CASCADE`, `name VARCHAR(80)`, `createdAt`, `updatedAt`. Index `[userId]`. Two folders with the same name (any case) are refused: by a check in the service inside the transaction, the way subjects do it (`agentSubjects.service.ts:29`), and by a unique index on `(userId, lower(name))` written as raw SQL in the migration **only if `prisma migrate diff` stays empty with it** (Prisma cannot express it; if the diff then wants to drop it, leave the index out and keep the check). |
+| `Doc.folderId String?` | → `DocFolder` `ON DELETE SET NULL`. Index `[folderId]`. Null on every existing row. |
+| `AgentEditKind` | `folder_create`, `folder_update`, `folder_delete`. Add the values the way the last enum migration did (an added value cannot be used in the transaction that adds it). |
+
+Rule kept by code, not the database: `folderId` is set only on a doc with `parentId IS NULL` that belongs to the folder's owner.
+
+## 4. Server
+
+### 4.1 Folders (`backend/src/services/docs/docFolders.service.ts`, new)
+
+| Route (cookie) | Does | Answers |
+|---|---|---|
+| `GET /api/doc-folders` | his folders, A to Z | `[{ _id, name, docs, createdAt, updatedAt }]` (`docs` = live top-level docs in it) |
+| `POST /api/doc-folders` `{ name, docIds?, id? }` | makes one; `docIds` (his own top-level docs) are put in it in the same transaction; `id` only for Undo (§4.3) | the folder; 409 `FOLDER_EXISTS` on a name he has (any case) |
+| `PATCH /api/doc-folders/:id` `{ name }` | renames | the folder; 409 `FOLDER_EXISTS` |
+| `DELETE /api/doc-folders/:id` | deletes the folder; its docs get `folderId NULL` | `{ _id, name, docIds }` (what Undo needs) |
+
+Names: trimmed, 1-80 characters, inner whitespace collapsed. Another user's folder is 404.
+
+### 4.2 Docs know their folder
+
+- `DocListItemJson` gains `folderId`: the doc's folder **when the viewer owns the doc**, else null (F4).
+- `POST /api/docs` takes `folderId` (his folder; 400 when sent with `parentId`).
+- `PATCH /api/docs/:id` takes `folderId: string | null`. Owner only, as a move is today. With `folderId` set, the doc is moved to the top level first if it is a page (`parentId = NULL`, `position = 0`), then filed: one transaction under `lockTrees`. A move alone keeps `updatedAt`, as today.
+- `moveDoc` (`docTree.service.ts:328`): its `UPDATE` also sets `folderId` — `NULL` when the target is a doc (F3), the named folder or `NULL` when the target is the top level. `MoveTarget` gains `folderId?: string | null`. `MoveResult.before` / `.after` gain `folderId`, so every Undo that replays a move puts the folder back.
+- `GET /api/docs/:id` gains `folder: { _id, name } | null`: the folder of the doc at the top of its trail (or its own), for the owner only.
+- Search (`docSearch.service.ts`): a hit's `path` starts with the folder's name when the hit's top doc is in one of his folders. `pathsFor` (`docTree.service.ts:175`) stays as it is; the folder is added by the search and by the agent readers (§5.1) through one new helper `folderNamesFor(userId, rootIds)`.
+- Trash: untouched. A trashed doc keeps its `folderId`, so a restore returns it to its folder; if the folder was deleted meanwhile the foreign key already made it null.
+- Account export (`accountExport.service.ts:55,97`): folders as their own list, `folderId` on each doc.
+
+### 4.3 Agents
+
+- `GET /api/agent/docs/tree` without `docId` (`agentDocs.service.ts:519-578`): **the answer only grows** (REVISION_SCHEDULE_PLAN R11: a published kaaga-setup must keep working against the new server). `docs` stays every top-level doc, as today, each row gaining `folder: { id, name } | null`; beside it comes `folders: [{ id, name, docs: <count> }]` (every folder, empty ones too). The new MCP groups the rows by `folder`; an older one prints the flat list it always did.
+- `POST /api/agent/docs` and `PATCH /api/agent/docs/:id`: where `parentId` is given, look it up as a doc first, then as a folder of this user; a folder id files the doc at the top level in that folder (F9). `"top"` on a move clears both. Unknown in both tables: today's 404 words, with "or folder" added.
+- `POST /api/agent/doc-folders` `{ name }`, `PATCH /api/agent/doc-folders/:id` `{ name }`, `POST /api/agent/doc-folders/:id/delete`: scope `docs:write`, idempotency as the doc routes, each logged with `recordAgentEdit` (`services/agent/agentEditLog.ts:45`) as `folder_create`, `folder_update` (`before.name`), `folder_delete` (`{ id, name, docIds }`). Undo handlers in `agentEdits.service.ts`: create → delete the folder if it still exists; update → the old name back unless renamed since; delete → the folder made again with the same id and name (a taken name gets " (restored)"), and each of its docs that is still top-level and in no folder put back.
+- The undo data of a doc an agent moved (`undo.parent`, `agentDocs.service.ts:364`) carries `folderId`.
+- Token access: add the three routes and their kinds to `services/apiTokens/tokenRoutes.ts` (the allowlist near :45-60 and the method→kind map near :219).
+- Reads that print a doc for an agent (`read_doc`'s header source, `searchDocsForAgent` :78) carry `folder: { id, name } | null`.
+
+## 5. MCP (`mcp/`)
+
+### 5.1 Answers (no budget cost)
+
+- `get_doc_tree` without a doc: `"2 folders and 6 docs outside them, most recently updated first (with a docId, the pages inside one):"`, then each folder as `▸ Folder "AlgoMaster" · id <id> · 7 docs` with its docs indented one step under it in today's row format, then the loose docs. An empty folder says `· empty`.
+- `read_doc`'s header: a line `Folder: "AlgoMaster" (<id>)` above `Inside:` when its top doc is in a folder.
+- `search_docs`: the folder is the first part of `(in AlgoMaster › A › B)`; a top-level doc in a folder gets `(in AlgoMaster)`.
+- `create_doc` into a folder answers `Created doc "X" in folder "AlgoMaster" · id ….`; `move_doc` answers `Moved "X" into folder "AlgoMaster" · id ….`
+
+### 5.2 Changed inputs
+
+- `create_doc.parentId` describe text: `'Put it inside this doc, as a page.'` → `'Put it inside this doc, as a page, or a folder.'` (+13 characters on both listed doors; the web list becomes 23,998 of 24,000).
+- `move_doc` (unlisted): `parentId` is "a doc's id (it becomes a page), a folder's id (it sits in that folder), or "top""; drop the stale lesson sentence (§2).
+
+### 5.3 New tools (unlisted, group `manage`, level 2, each with Undo)
+
+| Tool | Input | Answers |
+|---|---|---|
+| `create_folder` | `{ name, docIds? }` | `Made the folder "AlgoMaster" · id … (7 docs put in it).` |
+| `rename_folder` | `{ folderId, name }` | `Folder "Old" is now "New" · id ….` |
+| `delete_folder` | `{ folderId }` | `Deleted the folder "AlgoMaster"; its 7 docs are at the top level again.` |
+
+Each needs: `TOOL_NAMES`, `TOOL_LEVELS`, `TOOL_GROUPS` (`mcp/src/server.ts`), a card in `mcp/src/cards.ts` (use when / not for / args / example / answers, like `move_doc`'s at :483), a row `folder` in `LIFECYCLE` (`mcp/test/unit/catalogue.test.ts:58-84`: adds `create_folder`; changes `rename_folder`, `move_doc`; removes `delete_folder`), a line each in `mcp/README.md` and its count (103 → 106), types in `mcp/src/types.ts`.
+
+Find queries (`mcp/test/fixtures/find-queries.json`): six new ones. **Write the two held ones first, before the cards, and never tune a card against them**: "group my AlgoMaster notes together", "put these docs in one place without making a course". Tune set: "make a folder for my reading notes", "rename the folder", "delete that folder but keep the docs", "move this doc into the AlgoMaster folder". The gates (`find.test.ts`: top 3 ≥ 95%, first ≥ 80%, held and whole) must hold after the change; on 12-17 a text trim took the web held first-place rate to 79.27%.
+
+`mcp/skills/kaaga-notes/SKILL.md`: one line where it says where a doc goes: related docs that are not a course go in a folder (`create_folder`, then `create_doc` with the folder's id as `parentId`); a course's lessons go under a subject; a part of one doc is a page.
+
+### 5.4 The budget (Fable's call)
+
+Nothing is trimmed. The only listed change is §5.2's 13 characters; the code list has about 1,960 free and the web list 15. The three new tools are unlisted, so they cost nothing. If `catalogue.test.ts` still fails after the change, **do not shorten any listed text**: revert §5.2's wording to today's, keep the behaviour (the server accepts a folder id either way), and say so in As built.
+
+## 6. The app (`recollect/`)
+
+All UI by `recollect/DESIGN_RULES.md` and `DESIGN.md`: quiet rows, no colour for folders, the same grid and type as a doc row, light and dark.
+
+### 6.1 The library (`components/docs/library/DocsLibrary.tsx`)
+
+- Loads `docApi.listFolders()` beside the docs. The doc store's `Doc` gains `folderId`; a small `useDocFolderStore` (or a field of `docStore.ts`) holds the folders.
+- **All docs, tree mode:** each folder is a row above the loose docs (F7): the chevron column, the `Folder` glyph (lucide), the name in the title's weight, "7 docs" where a doc row has its snippet, nothing in the subject and status columns, the newest doc's edit time in the time column. Its docs follow indented one step when it is open, sorted as the top level is (:244-255); a doc's own pages open under it as today. An empty open folder shows one muted line "Empty: move a doc here from its ··· menu."
+- A doc with `folderId` is not a `topRow` of the loose list. The "All docs" count stays the number of top-level docs (in folders or not).
+- Open folders use the same `rc-lib-open` set as open docs.
+- **Flat views** (Due, Pinned, Shared, From agents, a search, a subject): no folder rows; each row's `in …` path starts with its folder (`pathText`, :179).
+- **"New folder"**: a quiet button beside "New doc" in the library's head. It opens `FolderDialog` (new, `components/docs/library/FolderDialog.tsx`, an `RcDialog` with one name field; Enter saves; the 409 reads "You already have a folder with that name").
+- **Folder row menu (···):** New doc here, Rename, Delete folder. Delete asks nothing (F6) and toasts "Folder deleted. Its docs are at the top level." with Undo (`POST /api/doc-folders` with the same `id`, name and `docIds`).
+- **Doc row menu:** "Move to…" stays the one way to move (below).
+- `/docs?folder=<id>`: the All view with that folder open and its row scrolled into view; an unknown id is ignored.
+
+### 6.2 Move to… (`components/docs/pages/MoveDocDialog.tsx`)
+
+- Above the docs: a group "Folders" with each folder (greyed "it is here" for the current one), and "New folder…" which asks the name in place, makes it and moves the doc in.
+- "Top level" stays and now also means "out of its folder".
+- Choosing a folder calls `docApi.moveDoc(id, { parentId: null, folderId })`. The toast's Undo puts the doc back where it was (parent, place and folder).
+- Remove the stale lesson rule (§2).
+
+### 6.3 Elsewhere
+
+- **Doc page** (`components/docs/page/DocPage.tsx:101-105, 616-618`): the trail gets the folder as its first crumb after "Docs" (`Docs / AlgoMaster / Scalability`), linking to `/docs?folder=<id>`.
+- **Sidebar › Library tab** (`components/docs/pages/SidebarLibrary.tsx`): a "Folders" section between Pinned and Subjects, each folder a `<details>` with its docs, built like the subjects' section. It refreshes on the existing `docs:library` event; every folder change dispatches it.
+- **New doc** (`components/docs/library/NewDocDialog.tsx`): when he has folders, a "Folder" select ("No folder" first) under the subject picker; "New doc here" opens it with that folder chosen.
+- **Ctrl K find** (`components/learning/NoteFinder.tsx:290`) and **the phone library** (`app/(phone)/m/library/page.tsx:26-38`): nothing to build beyond the path text, which now starts with the folder (from the list rows on the phone, from the server's `path` in the finder).
+- `lib/api/docApi.ts`: `listFolders`, `createFolder`, `renameFolder`, `deleteFolder`; `moveDoc`'s body takes `folderId`; `createDoc` takes `folderId`.
+- `lib/docs/tree.ts`: `pathOf` stays about docs; add `folderOf(docs, folders, id)` (the folder of a doc's top ancestor) for the path text.
+
+## 7. What code guarantees
+
+No model is involved anywhere in this feature. Code guarantees: a doc is in at most one folder; only a top-level doc of the folder's owner has one; a move inside a doc clears it; deleting a folder deletes no doc; a person without ownership never sees or changes a folder; every agent change has an Undo row on Home.
+
+## 8. Stages
+
+**Before stage 1:** the tree must be clean in all three repos (tonight's review and the notebook commits come first). `git status` in root, `backend/`, `recollect/`; stop and say so if anything unexpected is uncommitted.
+
+Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@recollect.local`); backend integration tests from PowerShell with `$env:TEST_DB_NAME='recollect_test_fable'`, never two suites at once; mcp tests with `npm.cmd test` from PowerShell; after an `mcp/` change `npm run build` in `mcp/`, then `npm.cmd run up -- -Restart backend` in `backend/`; never `npm run install:skill`; source edits with Write/Edit; commit per stage, never push; no AI call is needed for any of this. **Never call this session's `mcp__kaaga__*` tools while building: they talk to his production account.** Dev is reached through the app, the tests, or a script that opens the dev catalogue with `openCatalogue` (the model: `backend/scripts/notebook-mcp-qa.ts`).
+
+### Stage 1: the thin slice (a folder in the list)
+- **Scope:** §3, §4.1, §4.2 (list rows, create, patch, `moveDoc`), §6.1, §6.2.
+- **Depends on:** nothing.
+- **Tests** (`backend/tests/integration/doc-folders.test.ts`, new): create / rename / delete; the same name in another case is 409; another user's folder is 404; filing a top-level doc; filing a page lifts it to the top first; a move inside a doc clears `folderId`; a move to the top with a folder sets it; delete leaves the docs at the top level and Undo's `POST` with the old id brings folder and docs back; a collaborator's list row has `folderId: null`; a non-owner's `PATCH folderId` is 403; trash and restore keep the folder; a restore after the folder was deleted lands at the top level. The existing `doc-pages` and `agent-doc-pages` suites still pass.
+- **He reviews:** on dev as the QA account (the seven AlgoMaster docs exist only in production): `/docs` › New folder "Reading notes" › three docs' ··· › Move to… › Reading notes. Screens from the next free number (STATE §7), light and dark: the closed folder, the open folder, the Move dialog, the delete toast.
+- **Recovery:** the migration only adds; dropping the column and the table loses folders and no doc.
+
+### Stage 2: the rest of the app
+- **Scope:** §4.2's `GET /api/docs/:id` folder, search path and export; §6.3.
+- **Tests:** the integration file gains the trail's folder, a search hit's path, the export; a browser walk on the QA account (`recollect/tests/shots/doc-folders.mjs`, new, in the style of `revision-schedule-fixes-flows.mjs`, the mouse moving in steps): make a folder, move two docs in, open one (the trail shows the folder; its crumb opens the library at the folder), the sidebar's Library tab lists it, New doc here files the new doc, delete and Undo.
+- **He reviews:** the walk's screens; the doc page's trail.
+
+### Stage 3: agents
+- **Scope:** §4.3, §5.
+- **Tests:** backend `agent-doc-folders.test.ts` (new): the tree answer's folders, create and move by a folder id through `parentId`, the three folder routes with their edit rows, each Undo, a token without `docs:write` refused. mcp unit tests for the three tools and the changed answers (`docs.test.ts`, `manage` tests), `catalogue.test.ts` and `find.test.ts` green (the listed sizes printed in As built), `npm.cmd run typecheck`.
+- **Live check on dev (no AI):** `backend/scripts/` in the style of `notebook-mcp-qa.ts` through `openCatalogue`: `create_folder`, `create_doc` with the folder as `parentId`, `get_doc_tree`, `move_doc` to "top", `delete_folder`, then each Undo from the edit log.
+- **He reviews:** Home › From your agent shows the folder rows with Undo.
+
+### Stage 4: wrap-up
+- Backend typecheck and the docs, agent and trash suites; mcp typecheck and `npm.cmd test`; app `npx tsc --noEmit` and eslint on the changed files; the editor tests only if `DocPage.tsx` or the editor's files changed beyond the trail.
+- Dark and 390-wide screens of the library with a folder.
+- "As built" at the end of this file (commits, tests, screens, what differs from the plan); STATE §5, §6, §7 (his deploy list gains `20261218120000_doc_folders`; kaaga-setup's tool count) and HISTORY.
+
+## 9. Uncertain, and how it gets settled
+
+| Item | How it is verified |
+|---|---|
+| Whether the web list really has room for §5.2's 13 characters | `catalogue.test.ts` after the change; the fallback is in §5.4 |
+| Whether the new cards pull first place from existing held find queries | `find.test.ts`; fix the new card's keywords, never an old card's or a held query |
+| Whether `position = 0` for every doc in a folder causes any sort oddity | the library sorts folder docs by pinned and the chosen sort, never by position; the integration test asserts the list order is stable |
+| Whether the Library tab's event refresh covers a folder made in another tab | the browser walk checks one tab only; a second tab refreshes on its next load (said in As built) |
+
+## 10. His decisions
+
+1. **F2:** one level of folders. Say so if you want folders inside folders now.
+2. **F7:** folders above loose docs, A to Z, no manual order.
+3. After this, **bug 14** (an agent's way to take a doc off its course path) is what makes the seven AlgoMaster docs leave the System Design path.

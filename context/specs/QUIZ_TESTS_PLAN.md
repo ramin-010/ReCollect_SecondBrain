@@ -1,0 +1,290 @@
+# Quiz settings per subject, tests on a doc, exams on a subject
+
+_Plan written 2026-12-18 (Fable) from Ramin's two tasks of 12-03 and his answer of 12-18. Status: **planned, not built.** Opus builds it; nothing here is built on Fable. One additive migration. Build after [DOC_FOLDERS_PLAN](DOC_FOLDERS_PLAN.md)._
+
+## 0. What he asked, in his words
+
+His two tasks in Kaaga (12-03):
+1. "Kaaga: quiz settings per subject (question count, difficulty, mode)"
+2. "Kaaga: per-doc test + whole-subject exam, agent scores answers, pass % criteria, mastery tracking"
+
+Asked on 12-18 what "mode" should choose, he picked **what kind of questions** and **how you answer**, and said: "idk what exactly would be best, just build the best one according to you". He did not pick "when feedback shows".
+
+His standing words that bear on this (his Kaaga memory): "A review means answering without notes; re-reading doesn't count" (11-14); lessons are "one source for revision and quizzes" (11-24); a topic is done when he clears its checklist without notes and passes a final quiz (STUDY_FLOW_PLAN §2.4, enforced by nobody today).
+
+The settings come first in the build because the tests use them (question count, pass mark).
+
+## 1. Decisions
+
+⚑ marks a call made for him that he may flip.
+
+| # | Decision | Why |
+|---|---|---|
+| Q1 | **One quiz engine, three kinds of sitting.** A *review quiz* (today's "Quiz me" at a due review), a *test* (one doc, any time), an *exam* (a subject's lessons). All three are stored in the tables Recall already has (`RecallSet`, `RecallAttempt`), told apart by a `kind`. | Questions, answers and grades are the same thing in all three. One store means one history per lesson and one place the settings apply. Today the scores sit in two stores that never meet (§2). |
+| Q2 | **Settings per subject, six values:** questions in a quiz (3-15, default 5), questions in an exam (5-30, default 15), difficulty (Auto, Easy, Medium, Hard), kind of questions (Mixed, Concepts, Applied), answers (Typed, Multiple choice), pass mark (50-100%, default 70). With nothing set, every quiz behaves as today (3 to 5 questions, depth by review number, typed). | His three words, with "mode" as the two readings he chose. The pass mark sits here because his second task asks for it and it is a per-subject choice. |
+| Q3 | **The settings apply to every quiz of that subject:** the review quiz, the test, the exam, and a quiz or test an agent runs in a chat (the agent is told them). A doc that is in no subject uses the defaults. | "Quiz settings per subject." A setting that only one of the four honoured would read as broken. |
+| Q4 ⚑ | **Difficulty "Auto" means:** a review quiz grows with the review number, as today; a test asks at the middle level; an exam at the hardest. | A test proves a lesson; an exam is the bar for the subject. |
+| Q5 ⚑ | **Typed is the default; multiple choice is a setting.** A typed answer is scored by AI against his notes. A multiple-choice answer is scored by code, at no AI cost. In a test or exam "Knew it" is not offered (only "Didn't know"): a self-mark is not a test. | His own rule: answering from memory is what counts. Multiple choice is recognition, so it is offered, not the default. |
+| Q6 ⚑ | **Feedback: after each answer in a review quiz and a test; at the end in an exam.** Not a setting. | He did not pick it. A test teaches as it goes; an exam is sat whole. |
+| Q7 | **The score is a percent worked out by code:** a strong answer counts 1, a partial ½, a weak or unanswered one 0; rounded to a whole percent. **Passed** = the percent is at or above the subject's pass mark at the time. The mark and the percent are stored on the sitting, so changing the mark later does not rewrite history. | "Pass % criteria." The model judges each answer; the arithmetic and the verdict never depend on a model. |
+| Q8 | **Two scorers, one record.** In the app, Kaaga's own AI writes the questions and scores them. In a chat (Claude Code, claude.ai, ChatGPT), the agent asks and scores, then records the whole test with one tool (`record_test`). Both land in the same history; each row says who scored it. | "Agent scores answers." His study flow runs in a chat beside the doc; the app's own AI must not be the only way in, and it costs his AI budget while a chat's does not. |
+| Q9 ⚑ | **A test never moves a review by itself.** When the lesson has a review due today or earlier, a passed test offers "Also mark today's review done" (one tap; an agent is given the review's id). A test never changes a topic's status. | A surprise change to the schedule is worse than one extra tap. |
+| Q10 ⚑ | **The word "mastered" keeps its meaning** (REVISION_SCHEDULE_PLAN R7: the last planned review is done). Test results use their own words: a lesson is **Passed** (with its percent and date) or **Not passed yet**; a subject shows **"5 of 7 lessons passed"** and its **last exam**. That, with each lesson's and the subject's history, is the "mastery tracking" of his task. | Two meanings on one word would make both unreadable. Whether "mastered" should also need a passed test is his to decide later (§10). |
+| Q11 | **The latest test of a lesson is its state.** An older pass does not outlive a newer fail. Every sitting stays in the history. | Simple and honest. |
+| Q12 | **The wire format only grows** (R11). Review quizzes keep their routes and answers; the published kaaga-setup keeps working. | Friends' PCs update later than the server. |
+| Q13 | **No paid AI call while building.** Every server test uses the fake Claude (`backend/tests/helpers/claude.ts`: `FakeClaude`, `setAiClientForTests`); the browser screens mock the routes. One real-model check waits for his yes (§9). | About $3 of the $35 test budget is left. |
+
+Not in this plan: a timer; exams across subjects; question banks he writes himself; tests on the phone pages; test results on Where you stand; changing what "mastered" means; any change to `checkpoint`'s score.
+
+## 2. What exists today (read 12-18)
+
+- **Recall** is the only place the server scores answers. `backend/src/services/recall/`: `startRecall` (`recall.service.ts:56-83`) needs a pending review (`revisionId` is required on `RecallSet`, `schema.prisma:1468-1501`), writes "3 to 5 questions" (`QUESTIONS_SYSTEM_PROMPT`, `prompts.ts:30-64`; `MAX_QUESTIONS = 5`, `output.ts:16`; the schema's description, `output.ts:41`), depth by review number (`prompts.ts:52-57`). A typed answer is graded strong / partial / weak by one model call (`answerRecall`, `:140-191`); "Knew it / Didn't know" needs none. `finishRecall` (`:237-261`) turns the counts into one of three results (`outcome.ts:39-45`) and moves the review. Routes are cookie-only (`routers/recall.routes.ts:14-17`), so an agent cannot use them.
+- **The nightly batch** (`batch.service.ts:47-80`) pre-writes review sets with the same request.
+- **Agents** quiz in the chat and report a self-made score through `checkpoint` (`WorkSession.scoreDone/scoreTotal`); they read past Recall with `get_quiz_results` (`mcp/src/tools/manage.ts:612-634`, unlisted). The playbook `quiz_me` (`mcp/src/playbooks.ts:29-38`) says "Ask 4-6 questions".
+- **The two stores never meet:** Where you stand's quiz dots and `get_standing` read only session scores; Recall results reach only the coach, the brief and the stand's AI take.
+- **Subject** (`schema.prisma:759-783`) has no settings; the web app can create and delete a subject but has no screen that edits one (`learningApi.updateSubject`, `lib/api/learningApi.ts:412`, has no caller). `PATCH /api/learning/subjects/:id` exists (`routers/learning.routes.ts:64`).
+- **"Mastered"** is `isMastered` (`services/learning/revisions.ts:435-441`): the last planned review is done. No percent, pass mark or per-subject score exists anywhere.
+- **Cost on dev so far** (AiUsage, Opus 5.5): writing one review set $0.034 on average (6 calls), scoring one typed answer $0.006 (1 call). Too few calls to be more than a first idea.
+- **A wrong tool name in two texts:** `mcp/skills/kaaga-study/SKILL.md:68` and MANAGER_AND_DOCS_PLAN §3.3 say `get_recall`; the tool is `get_quiz_results`. Fix the skill's line in stage 3.
+
+## 3. Data (one migration, additive)
+
+`backend/prisma/migrations/20261218130000_quiz_tests/migration.sql`, by `backend/docs/MIGRATION_CONVENTIONS.md` (`npm run db:dump` first; it must sort after `20261218120000_doc_folders`). Dev and test databases only.
+
+| Table | Change | Meaning |
+|---|---|---|
+| `Subject` | `quizSettings Json?` | Only the values that differ from the defaults (§4.1). Null = defaults. |
+| new enum `RecallSetKind` | `review`, `test`, `exam` | |
+| new enum `RecallSource` | `app`, `agent` | Who wrote and scored it. |
+| `RecallSet` | `kind RecallSetKind @default(review)` | Every existing row is a review. |
+| | `revisionId` becomes nullable | Required for `review` (kept by code and by a CHECK: `kind <> 'review' OR "revisionId" IS NOT NULL`). |
+| | `topicId String?` → Topic `SET NULL` | A test's lesson, when the doc is one. |
+| | `subjectId String?` → Subject `SET NULL` | An exam's subject; a test's subject when it has one. |
+| | `settings Json?` | The effective settings the questions were written with (§4.1), as a snapshot. Null on old rows = the defaults of the time. |
+| | `scorePct Int?`, `passMark Int?`, `passed Boolean?` | Set at finish for a test or an exam (Q7). Null on reviews. |
+| | `source RecallSource @default(app)`, `agentName String? @db.VarChar(80)` | Q8. |
+| | indexes `[userId, kind, finishedAt]`, `[docId, kind, finishedAt]`, `[subjectId, kind, finishedAt]` | The readers of §5.4. |
+| `AgentEditKind` | `test_record` | An agent's recorded test (Undo removes it). Add the value the way the last enum migration did. |
+
+No new `AiFeature`: a test's calls are metered as `recall_questions` and `recall_grade`, the rows the spend meter already has.
+
+`RecallSet.questions` (JSON) gains optional fields per question, read by `parseStoredQuestions` (`output.ts:203`): `options: string[4]` and `correct: 0..3` (multiple choice; `correct` never leaves the server before the answer), `docId` (an exam question's lesson). `RecallAttempt` is unchanged: a chosen option is stored as `answer` (its text) with grade strong or weak.
+
+**Readers that mean "review sittings" must now say so.** Before stage 4, grep `recallSet\.` under `backend/src` and add `kind: 'review'` wherever a reader counts or lists reviews: found so far `coach/coach.service.ts:81`, `mirror/stand.service.ts:104`, `recall/recallResults.service.ts:38`, `recall/material.ts:89` (earlier questions: see §4.2), `recall/batch.service.ts` (its include). `learningDb/subjectDeletion.service.ts:123` snapshots a deleted subject's review sets for its week of undo: extend it to the subject's test and exam sets (`subjectId = the subject`, or `topicId` among its topics), removed and restored the same way.
+
+## 4. The engine
+
+### 4.1 Settings (`backend/src/services/recall/quizSettings.ts`, new, pure)
+
+```ts
+export interface QuizSettings {
+    count: number;        // questions in a quiz or a test: 3..15
+    examCount: number;    // questions in an exam: 5..30
+    difficulty: 'auto' | 'easy' | 'medium' | 'hard';
+    focus: 'mixed' | 'concepts' | 'applied';
+    answers: 'typed' | 'choice';
+    passMark: number;     // 50..100
+}
+export const QUIZ_DEFAULTS: QuizSettings = { count: 5, examCount: 15, difficulty: 'auto', focus: 'mixed', answers: 'typed', passMark: 70 };
+export function parseQuizSettings(value: unknown): Partial<QuizSettings>;   // stored JSON → only valid keys, clamped
+export function effectiveSettings(stored: unknown): QuizSettings;            // defaults + stored
+export function isDefault(s: QuizSettings): boolean;
+export function settingsLine(s: QuizSettings, subject: string | null): string; // for agents (§6.1)
+```
+
+`zQuizSettingsPatch` (zod, every key optional, integers, the ranges above) validates what the app and agents send; a patch is merged into the stored value and keys equal to their default are dropped, so `null` again means "all defaults".
+
+**Whose settings:** a topic's subject; a note's (`Capture.subjectId`); a doc that is not a topic takes the lesson above it (`lessonOf`, `docTree.service.ts:209`); otherwise the defaults. One helper `settingsFor(userId, { topicId?, captureId?, docId?, subjectId? })` in `recall/material.ts`.
+
+**"Unchanged" for a review quiz:** when the effective settings are the defaults, the question request is byte-identical to today's except for the system prompt's one changed sentence (§4.2). A unit test holds this.
+
+### 4.2 The question request (`prompts.ts`, `output.ts`)
+
+The system prompt and the notes stay in front of the cache breakpoints; everything per-request goes in `questionsTask`, after the last breakpoint, as today.
+
+- `QUESTIONS_SYSTEM_PROMPT`: replace "Write 3 to 5 questions." with "Write as many questions as the request asks for (3 to 5 when it gives no number)." Add one paragraph at the end of the depth section: "When the request names a difficulty, it replaces the review-number rule: easy is review 1's level, medium is review 2 to 3's, hard is review 4's. When it names a kind of question, most questions are of that kind." And one for the two new fields (below). `QUESTIONS_SCHEMA`'s "3 to 5 questions." becomes "The questions.".
+- `questionsTask` gains an `options` argument `{ count?, difficulty?, focus?, answers?, lessons? }` and adds lines only for what is set:
+  - count: `Write exactly N questions.` (in place of the final "Write the questions.")
+  - difficulty easy / medium / hard: `Difficulty: <level>.` (auto in a review: no line; auto in a test: medium; auto in an exam: hard)
+  - focus concepts: `Kind of question: concepts. Mostly recall and explain.`; applied: `Kind of question: applied. Mostly apply, pattern, complexity and edge: new situations, trade-offs and failure cases, as an interviewer would ask.`
+  - answers choice: `Answer format: multiple choice. For each question write options: exactly four short answers in the same style and length, one correct and three mistakes a learner really makes; never "all of the above" or "none of the above". Put the correct one's position (0 to 3) in correct.`
+- `QUESTIONS_SCHEMA` items gain three required fields (structured outputs need every field required): `options` (array of strings; "empty unless the request asks for multiple choice"), `correct` (integer; "-1 unless multiple choice"), `lesson` (string; "the id of the doc the question is from when the notes are several docs, else empty").
+- `parseQuestionsOutput(text, max = 5, lessonIds?)`: keeps at most `max` (a hard ceiling `QUESTIONS_CEILING = 30`); a question with exactly four distinct non-empty options and `correct` in 0..3 is multiple choice, **its options shuffled by the server** (the stored `correct` follows) so the right answer's position does not lean on the model; any other question is a typed one (so a set can never be unanswerable); `lesson` is kept only when it is one of `lessonIds`.
+- `MAX_QUESTIONS` stays 5 as the default; `QUESTIONS_MAX_TOKENS` (16,000) is enough for 30 short questions with their keys.
+- **Earlier questions** (`earlierQuestions`, `material.ts:87`): a lesson's earlier sets of every kind count (by `topicId` for tests, as well as through `revision`), so a test does not repeat last week's review quiz.
+
+### 4.3 The review quiz honours the settings (`recall.service.ts`, `batch.service.ts`)
+
+- `startRecall` and `planNightlyRecall` read `settingsFor(...)`, pass count, difficulty (unless auto), focus and answers into the request, call `parseQuestionsOutput` with `max = count`, and store the snapshot in `RecallSet.settings`.
+- **The nightly batch has two halves, and both need the count.** The planner builds the request; hours later the poller reads the result through `questionsFromMessage` (`recall.service.ts:30`), which today has no `max` and would keep 5 of 8. So: the pending row the batch creates carries the `settings` snapshot, `questionsFromMessage` takes `max`, and the poller passes the pending row's `settings.count`.
+- **A set written before the settings changed:** when `startRecall` finds the review's ready set with **no answer yet** and a snapshot that differs from the settings now, it writes a fresh set in its place (the existing take-over path, `storeReadySet`, `:86-112`). A set he has started answering is kept as it is. A null snapshot equals the defaults.
+- `answerRecall` takes `choice: 0..3` beside `answer` and `selfMark`: no model call, strong when it is `correct`, else weak; the attempt's `answer` is the chosen option's text, `quote` the question's `sourceQuote`. The answer JSON gains `correct` (the right position) for a multiple-choice question.
+- `serializeRecallSet` (`db/serializers/recall.ts`): questions gain `options` (never `correct`); the set gains `kind`, `answers`, `feedback: 'each' | 'end'`, `passMark`.
+- A review's result still comes from `recallResult` and still moves the schedule exactly as today.
+
+### 4.4 Score and verdict (`outcome.ts`, pure)
+
+```ts
+export function scorePct(counts: RecallCounts): number;                 // round(100 * (strong + partial / 2) / n); 0 when n is 0
+export function testVerdict(counts: RecallCounts, passMark: number): { scorePct: number; passed: boolean };
+```
+`RecallEffectKind` gains `'none'` (a test or an exam moves nothing); `parseStoredOutcome` accepts it and the new optional outcome fields.
+
+### 4.5 A test (`backend/src/services/recall/tests.service.ts`, new)
+
+`startTest(userId, { docId, fresh? })`:
+1. The doc must be his to read (`findAccessibleDoc`); its material is the review's (`materialOf`'s doc branch: the doc and the pages a review of it would cover); under 150 characters is 422 `NO_CONTENT`.
+2. An unfinished app test of this doc is returned as it stands (he resumes); with `fresh: true` it is deleted first. The check and the create run in one transaction holding the doc's row (`SELECT … FOR UPDATE`), the model call outside it, as `storeReadySet` does.
+3. `assertUnderCap`, one question call with the subject's settings (count = `count`; auto = medium), `recordAiUsage` before the output is read, then the set: `kind: 'test'`, `docId`, `topicId` (the doc's own topic, if any), `subjectId`, `settings`, `passMark`, `source: 'app'`, `cycleNumber: 0`.
+
+Answers go through `answerRecall` (typed answers are scored against the doc, as today; "Knew it" is refused for a test or exam with 400 `NO_SELF_MARK`; "Didn't know" is weak). Weak spots open and clear as in a review, on the doc's topic.
+
+`finishRecall` branches on `kind`: for a test it calls no revision service; it stores `result` (the same three-way rule, for the readers that use it), `scorePct`, `passed`, and the outcome `{ result, effect: { kind: 'none', nextDay: null }, counts, scorePct, passMark, passed, review }` where `review` is `{ revisionId }` of the lesson's earliest pending review **due today or earlier**, or null (Q9). Idempotent as today.
+
+### 4.6 An exam
+
+`startExam(userId, { subjectId, topicIds?, fresh? })`:
+1. **Lessons:** the subject's topics that have a doc he can open, in path order. Default: those with status `done`; `topicIds` chooses otherwise (any of the subject's topics with a doc). Each lesson's text is the review's material. A lesson under 150 characters is left out and named in the answer.
+2. Fewer than two lessons with notes: 422 `NOT_ENOUGH_LESSONS` ("An exam needs two lessons with notes. Test the lesson instead.").
+3. **The notes block:** each lesson as its own `<doc id="L1">` … `</doc>` (a new `lessonsBlock` beside `docBlock`, same escaping), in path order, cached. `EXAM_MATERIAL_MAX = 120_000` characters in all: when the lessons are longer, each is cut to an equal share from its start (a pure function `shareOut(lengths, max)`: short lessons keep their whole text and their unused share goes to the long ones). The answer says which lessons were cut.
+4. **The task** (after the breakpoint): "This is an exam on the subject \"X\": N lessons. Spread the questions over the lessons as evenly as their notes allow, and set each question's lesson." with the settings' lines (count = `examCount`; auto = hard), up to 8 open weak spots across the lessons, and up to 20 questions of the subject's last two exams not to repeat.
+5. One call, parsed with `max = examCount` and the lesson ids; the set: `kind: 'exam'`, `subjectId`, `docId: null`, questions carrying `docId`.
+
+Answering: the same route. **A typed exam answer is scored against the question's answer key and source quote, without the notes** (`gradeRequest` with `material: null`; `GRADE_SYSTEM_PROMPT` already covers "If the notes are not available"), which keeps each call small. The answer JSON for an exam is `{ questionId, held: true }`: the grade is stored and not shown (Q6). Weak spots follow each question's lesson.
+
+Finish: as a test, plus `lessons: [{ docId, title, counts, scorePct }]` and `answers: [{ questionId, grade, feedback, quote, correct? }]` in the outcome, so the summary can show every answer.
+
+### 4.7 A test an agent ran (`recordAgentTest`, same file)
+
+`POST /api/agent/tests` (scope `learning:write`, idempotent):
+```ts
+{ docId?: string; subject?: string;            // exactly one: a doc (test) or a subject by id or name (exam)
+  questions: Array<{ prompt: string;           // 1..400 characters
+                     answer?: string;          // what they said, at most 2,000
+                     grade: 'strong' | 'partial' | 'weak';
+                     feedback?: string;        // at most 500
+                     docId?: string }>;        // exam: the lesson the question is from
+}                                              // 1..40 questions
+```
+It stores a finished set in one transaction: `source: 'agent'`, `agentName` (the token's agent), `model: 'agent'`, `status: 'ready'`, questions `q1…` with empty keys, one attempt each, the settings snapshot, `scorePct`, `passMark`, `passed`, `result`, `finishedAt`. Each weak answer opens a weak spot on its lesson (`openWeakSpots`, source `recall`, the prompt clipped to 160). It answers the percent, the verdict, the pass mark, the subject's question count when the agent asked a different number, and a due review's id. Logged with `recordAgentEdit` as `test_record` `{ setId, weakSpotIds }`; Undo deletes the set and those weak spots that are still open.
+
+**What code guarantees here:** the percent, the verdict against the stored mark, that the row says an agent scored it, and the Undo. **What is a model's judgement:** the questions, each grade, and whether the agent followed the settings and asked without notes. The row's "scored by Claude Code" is how the app tells him which kind of evidence it is.
+
+## 5. Server routes
+
+### 5.1 Settings
+- `PATCH /api/learning/subjects/:id` (exists) takes `quizSettings` (a patch, or null to reset); `serializeSubject` (`db/serializers/learning.ts:54`) returns `quizSettings` as the **effective** six values plus `quizDefault: boolean`.
+- `PATCH /api/agent/subjects/:id` (`agentSubjects.service.ts:24`) takes `quiz` the same way; the `subject_update` edit's `before` carries the old stored value and `undoSubjectUpdate` (`:60`) puts it back.
+
+### 5.2 Tests and exams (cookie; the same AI gates as `recall.routes.ts:14`)
+- `POST /api/tests` `{ docId, fresh? }` or `{ subjectId, topicIds?, fresh? }` → the set (§4.3's JSON, with `lessons: [{ docId, title, cut }]` and `leftOut: [title]` for an exam).
+- Answer and finish: the existing `POST /api/recall/sets/:id/answer` and `/finish`.
+- `DELETE /api/tests/:id`: an unfinished app test of his (Start over, or Leave).
+
+### 5.3 Reading (cookie and token `read`)
+- `GET /api/tests?docId=` → `{ settings, tests: [{ id, at, scorePct, passed, passMark, counts, source, agentName, missed: [{ question, grade, feedback }] }] (last 10), live: id | null, review: { revisionId } | null }`.
+- `GET /api/tests/summary?subjectId=` → `{ subject, settings, lessons: [{ topicId, docId, title, status, latest: { scorePct, passed, at, source, agentName } | null }], passed, testable, exams: [{ id, at, scorePct, passed, passMark, questions, source, agentName }] (last 5) }`. `testable` = topics with a doc whose status is `done` or `in_progress`; a lesson's `latest` is its newest finished test (Q11).
+- `GET /api/topics/:id/recall` (what `get_quiz_results` reads): gains `settings` and `tests` (the last 5, as above); its `sets` stay review sittings.
+- Add each new route to `services/apiTokens/tokenRoutes.ts`.
+
+## 6. MCP (`mcp/`)
+
+**No listed tool changes: the web list (23,985 of 24,000, or 23,998 after the folders build) and the code list keep their exact size.** Everything below is an unlisted tool (group `manage`), an answer line, a playbook or a skill line.
+
+### 6.1 Changed
+- `update_subject` (`tools/pocket.ts:86-99`): new input `quiz: { count?, examCount?, difficulty?, focus?, answers?, passMark? } | null`. Answer adds `· quiz: 8 questions, hard, applied, typed, pass mark 80% (exam 15)`.
+- `get_quiz_results` (`tools/manage.ts:612-634`): also takes `subject` (a name or id). Its answer starts with the settings line, e.g. `Quiz settings for System Design: 8 questions, hard, applied, typed answers, pass mark 80%; exam 15 questions.` For a doc it then lists the tests (`- 2026-12-12 · test · 85% passed (mark 70) · scored by Claude Code`) before the review sittings; for a subject it lists each lesson's latest test, "5 of 7 lessons passed", the last exams and the lessons an exam would cover.
+- `get_path`'s lesson rows gain `· test 85% ✓` or `· test 55%` when the lesson has one. The text costs no budget; the path's JSON (`GET /api/learning/subjects/:id/path`, `routers/learning.routes.ts:70`) gains `test: { scorePct, passed, at } | null` per topic, read in one query for the whole path. Built in stage 6 with the other agent readers.
+- Playbook `quiz_me` (`playbooks.ts:29-38`): step 2 reads "get_quiz_results for its topic: this subject's quiz settings, the questions they missed before, their open weak spots"; step 3 "Ask as many questions as the settings say (4-6 when it gives none), of that difficulty and kind, typed or multiple choice as set; weak spots first, one at a time; let them answer before you explain." Keep it under 1,400 characters (`server.test.ts:209`).
+
+### 6.2 New
+- `record_test` (level 2, Undo): input as §4.7. Answer: `Recorded the test on "CAP Theorem": 6½ of 8 · 81% · passed (pass mark 70%). Weak: "…"; "…". A review of it is due: complete_revision <id> if they want it counted.`
+- Playbook `test_lesson` ("Test them on a lesson"): 1 `get_quiz_results { docId }`: the settings, earlier tests, missed questions, weak spots. 2 `read_doc`; write the questions from the doc only, as many and of the kind the settings say, missed ones and weak spots first. 3 Ask one at a time; no notes, no hints; they answer before you say anything. 4 After each answer say strong, partial or weak in a line and the right point (strong: every essential point and nothing wrong; partial: on track, a point missing; weak: wrong or "don't know"). 5 `record_test` with every question, their answer in a line and your grade; Kaaga works out the percent and whether it passed: tell them what it answers. 6 A due review is named in the answer: `complete_revision` on their yes. Then `checkpoint` (kind "review").
+- Playbook `subject_exam` ("Give them an exam on a subject"): the same with `get_quiz_results { subject }` (the lessons to cover, the exam's question count), questions spread over the lessons, **no verdict until the end**, each question's `docId` in `record_test`.
+- Each new or changed tool: card, README line and count (106 → 107 after folders), `LIFECYCLE` row `test` (adds `record_test`; removes: its Undo, written as the row's note the way an undo-only kind is handled there today; read the test before choosing), types, find queries. **Held queries written first and never tuned:** "give me a test on this lesson", "set my DSA quizzes to 10 questions". Tune set: "exam me on system design", "what's my pass mark", "make quizzes harder for this subject", "save the score of the test we just did". `find.test.ts`'s gates must hold.
+- `mcp/skills/kaaga-study/SKILL.md`: §2's "a short quiz of 2-4 questions" stays (a lesson's own check); §3b's "a final quiz" becomes "a test (find_tools: test them on a lesson) they pass at the subject's pass mark"; §3c gets the settings sentence; fix `get_recall` → `get_quiz_results`.
+
+## 7. The app (`recollect/`)
+
+All UI by `recollect/DESIGN_RULES.md` and `DESIGN.md`: quiet, rows and label lines, no badges or hero numbers, light and dark. He judges built screens.
+
+### 7.1 Quiz settings (stage 1)
+- A subject's page (`/docs?subject=<id>`, `components/docs/library/SubjectPath.tsx`): its head gets a quiet "Quiz settings" entry (in the subject's ··· menu if the head has one, else a small quiet button; read the head first).
+- `components/learning/quiz/QuizSettingsDialog.tsx` (new, `RcDialog`): six rows, each a label and a control built from `components/rc-ui/` (the stepper Settings uses for the daily budget; segmented choices for the three enums): Questions in a quiz · Questions in an exam · Difficulty (Auto / Easy / Medium / Hard) · Questions (Mixed / Concepts / Applied) · Answers (Typed / Multiple choice) · Pass mark. Under Difficulty, one muted line while it is Auto: "Reviews get deeper each time; a test is medium, an exam hard." "Reset to defaults" as a quiet link when anything differs. Saves on Done through `learningApi.updateSubject`.
+
+### 7.2 The sheet (`components/learning/recall/RecallSheet.tsx`)
+One sheet for all three kinds; `RecallTarget` becomes a union: `{ revisionId… }` (today's), `{ kind: 'test', docId, title }`, `{ kind: 'exam', subjectId, title, topicIds? }`; `lib/api/recallApi.ts` gains `startTest`, `startExam`, `discardTest`, the new fields and `choice`.
+- **Multiple choice:** the four options as a list of rows (radio behaviour, keys 1-4, Enter checks); after checking, the chosen and the right one are marked and the quote shows, as a typed answer's feedback does.
+- **Test:** the head says "Test" and the subject; "Knew it" is absent; the summary leads with `81%` and "Passed" or "Not passed yet · pass mark 70%", then the counts, then "Also mark today's review done" when `review` is set (it calls the existing complete; the button becomes "Review marked done").
+- **Exam:** the head says "Exam · System Design" and "Question 4 of 15"; after an answer the sheet moves on at once (no grade shown); the last question's button is "Finish exam"; the sheet waits for the answers still being scored ("Scoring your answers…"), offers "Try again" for any that failed and "Finish without them" (they count as unanswered); the summary shows the percent and verdict, a row per lesson (title, its percent), then every question with his answer, the grade, the feedback and the quote.
+- **Leaving** a test or exam midway keeps it; opening it again resumes, with "Start over" as a quiet link.
+- **When AI can't run** (`recallErrorKind`): the same calm lines with "test" for "review", no "Mark as revised", and one more action: **Copy test prompt** (`Test me on my Kaaga doc "<title>" (doc id <id>). find_tools "test them on a lesson" and follow its steps.`; for an exam, the subject and "give them an exam on a subject"). A test in his chat needs none of the app's AI.
+
+### 7.3 Where tests start and show
+- **Doc page** (`components/docs/page/DocProperties.tsx`): a row "Test" under the revision rows: "Not tested yet" / "Passed · 85% · 12 Dec" / "Not passed yet · 55% · 12 Dec", with a quiet "Take a test" ("Take it again" after one). The value opens a small popover with the last sittings (date, percent, verdict, "scored by Claude Code" or "by Kaaga"). Shown for a doc he owns with enough text; the row is the only place a test starts on a doc.
+- **Subject page** (`SubjectPath.tsx`): one line in the head, "5 of 7 lessons passed · last exam 78% on 12 Dec" (or "No tests yet"), with "Take the exam"; the line opens `components/learning/quiz/TestResultsDialog.tsx` (new): each lesson with its latest percent, verdict and date, then the last exams. Each lesson row on the path shows its latest percent, muted, where it has one.
+- **Take the exam** opens a short step before the sheet: the lessons with a tick each (done lessons ticked), "15 questions · hard · typed" from the settings with "Quiz settings" beside it, and Start. With fewer than two lessons with notes the step says so.
+
+## 8. Stages
+
+The order puts **his own chat running a test** (his words: "agent scores answers") straight after the settings: it needs no AI of the app's, so it can be proven end to end tonight. The app's own test and exam come after it; their server side is proven with the fake Claude and their screens with mocked routes, and a real sitting waits for his yes (§9).
+
+**Before stage 1:** the folders build is committed and the tree is clean in all three repos. The builder's rules are those of DOC_FOLDERS_PLAN §8, plus: **no real AI call**; **never call this session's `mcp__kaaga__*` tools (they talk to production): dev is reached through the app, the tests, or a script that opens the dev catalogue with `openCatalogue`**; load the `claude-api` skill before touching `prompts.ts` or `output.ts`; after a prompt change run the recall unit and integration files.
+
+### Stage 1: settings, honoured by the review quiz (his task 1, the thin slice)
+- **Scope:** §3 (the whole migration), §4.1, §4.2 without multiple choice and `lesson`, §4.3's count / difficulty / focus, the stale-set rule and the batch, §5.1, §7.1.
+- **Tests:** unit `quizSettings.test.ts` (parse, clamp, merge, defaults dropped), `prompts` (with defaults the request's user text equals today's; each setting adds exactly its line; the count line replaces the last line), `output` (keeps up to `max`); integration `recall.test.ts` gains: a subject with `count: 8` → the fake's request contains "Write exactly 8 questions." and 8 are stored; a ready set with another snapshot and no answer is rewritten; one with an answer is kept; **the nightly batch: the planned request carries the settings, the pending row carries the snapshot, and a `succeededLine` with 8 questions stores 8**; `PATCH` validates ranges; a reset stores null.
+- **He reviews:** the subject page's Quiz settings dialog (screens, light and dark, from the next free number in STATE §7).
+- **Recovery:** the migration only adds columns and enum values; `quizSettings` null everywhere restores today's behaviour.
+
+### Stage 2: agents read and set the settings
+- **Scope:** §6.1 (without `get_path`'s marks), the skill's lines.
+- **Tests:** mcp unit tests for `update_subject.quiz` (and its Undo through the backend's edit log test), `get_quiz_results`' settings line for a doc and a subject, the playbook's length; `catalogue.test.ts` (sizes unchanged: print them) and `find.test.ts` green; `npm.cmd run typecheck`; build `dist`, restart the backend.
+
+### Stage 3: a test his chat runs (his task 2, the thin slice)
+- **Scope:** §4.4, §4.7, §5.3 (all three readers), §6.2, `get_path`'s marks; in the app the **reading** half of §7.3: the doc page's Test row (state and history popover, no "Take a test" yet), the subject page's line, its Test results dialog and the path rows' percents; the `kind: 'review'` filters (§3).
+- **Tests:** unit `outcome` (percent and verdict at the edges: 0 questions, all partial, the mark exactly met); backend `agent-tests.test.ts` (new): a doc test and a subject exam recorded; the percent with halves; exactly one of `docId` / `subject`; the stored mark does not change when the subject's mark changes later; weak spots opened; the edit row and its Undo (set gone, its open weak spots gone, a weak spot he cleared meanwhile left alone); a token without `learning:write` refused; the summary's `passed` / `testable` and `latest` follow Q11; the coach's and the stand's counts ignore tests; deleting the subject and undoing it brings the tests back. mcp unit tests for `record_test`, both playbooks' length, cards, README count, `LIFECYCLE`, `find.test.ts`.
+- **Live check on dev (no AI):** a script through `openCatalogue` in the style of `backend/scripts/notebook-mcp-qa.ts`, on the QA account: `update_subject` quiz → `get_quiz_results` → `record_test` (8 questions, two partial, one weak) → `get_quiz_results` shows it → Undo from the edit log → gone.
+- **He reviews:** on the QA account, a doc's Test row "Passed · 81% · scored by …" and the subject page's "1 of N lessons passed" (screens); Home › From your agent's row with its Undo.
+
+### Stage 4: a test in the app
+- **Scope:** §4.5, §5.2's doc half, the sheet's test mode, "Take a test" on the doc's row, "Copy test prompt" (§7.2, §7.3).
+- **Tests:** integration `tests.test.ts` (new, fake Claude): start writes one set with the settings; a second start resumes; `fresh` replaces; "Knew it" is 400; finish stores percent, mark, verdict and moves no review (the lesson's chain is byte-equal before and after); `review` is set only when one is due. Browser: `recollect/tests/shots/quiz-tests.mjs` (new), with `/api/recall/*` and `/api/tests*` answered by Playwright route mocks from fixtures (no AI): a typed question, the passed and the not-passed summaries, "Also mark today's review done", the no-AI state with "Copy test prompt".
+- **He reviews:** those screens (the real sheet needs AI: §9).
+
+### Stage 5: multiple choice
+- **Scope:** the `options` / `correct` fields (§4.2), `choice` answers (§4.3), the sheet's option rows (§7.2).
+- **Tests:** unit: four distinct options kept and shuffled with `correct` following (seed the shuffle in the test), three options or a bad index → a typed question; integration: a right and a wrong choice make no model call (`fake.calls` unchanged) and grade strong / weak; `correct` is absent from the start JSON and present in the answer JSON. Browser (mocked): a multiple-choice question before and after checking.
+- **He reviews:** those two screens.
+
+### Stage 6: an exam in the app
+- **Scope:** §4.6, §5.2's subject half, the exam step, the exam mode of the sheet, "Take the exam" (§7.2, §7.3).
+- **Tests:** unit `shareOut` (short lessons whole, the rest shared, the total never over the max) and `lessonsBlock`; integration: default lessons are the done ones in path order; `topicIds` chooses; one lesson with notes is 422; answers come back `held`; a typed answer's grade request carries no notes; finish returns per-lesson rows and every answer; weak spots land on each question's lesson. Browser (mocked): the exam step, a held answer moving on, "Scoring your answers…", the summary with its lesson rows.
+- **He reviews:** those screens and the subject page's head.
+
+### Stage 7: wrap-up
+- Backend typecheck, the recall, tests, agent and learning suites, then the full integration suite once (the known reds are in STATE §2); mcp `npm.cmd test`; app `npx tsc --noEmit` and eslint on the changed files.
+- Dark and 390-wide screens of the dialog, the sheet's three kinds and the subject page.
+- "As built" at the end of this file (commits, tests with numbers, screens, every place the build differs, the measured sizes of both tool lists); STATE §5-§7 (his deploy list gains `20261218130000_quiz_tests`; kaaga-setup's tools), HISTORY.
+
+**If the night runs short:** stages 1-3 are his two tasks in their smallest whole form (settings, and a test his chat runs with the result tracked in the app). Stop at a stage's end, never inside one.
+
+## 9. Uncertain, and how it gets settled
+
+| Item | How it is verified |
+|---|---|
+| Whether Opus 5.5 keeps to "exactly N questions", four good options, and the lesson ids | The parser makes every outcome safe (fewer questions, typed fallback, no lesson). Quality is seen only in **the real-model check, which waits for his yes**: one test (8 typed) and one exam (15, half multiple choice) on the QA account's demo lessons, estimated at $0.50-0.80 in all from dev's averages; the run prints each call's cost. |
+| What an exam costs | The same check. The estimate rests on 7 calls; if an exam is above about $0.60, lower `EXAM_MATERIAL_MAX` and say so. |
+| Whether the changed system-prompt sentence shifts ordinary review quizzes | The request with default settings is asserted equal to today's apart from that sentence; the real-model check includes one default review quiz. |
+| Whether equal shares from each lesson's start skew an exam toward the start of long docs | It does, by design, and the exam step says which lessons were cut. If he minds, the next step is sections taken in rotation (not built). |
+| How agents follow the settings | Not guaranteed (a model's judgement). The record says who scored it, and `record_test` answers when the count differs from the settings. |
+| Structured outputs with three more required fields | `claude-api` skill before the change; the fake's sample questions gain the fields; a schema error would show in the real-model check as a 400. |
+
+## 10. His decisions
+
+1. **Q4:** what Auto means (a test medium, an exam hard).
+2. **Q5:** typed by default, multiple choice as a setting; no "Knew it" in a test.
+3. **Q6:** an exam shows nothing until the end; a test tells after each answer.
+4. **Q9:** a passed test only offers to mark the due review done.
+5. **Q10:** "mastered" keeps meaning "the reviews are finished". Should it also need a passed test? That would change Home's and Progress's counts, so it is left for his word.
+6. **The real-model check** (about $0.50-0.80 of the $3 left in the test budget): yes or no, after the build.
