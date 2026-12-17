@@ -76,7 +76,7 @@ export interface Harness {
 
 export async function connect(
     routes: Routes,
-    options: { problem?: string | null; groups?: readonly ToolGroup[]; set?: ToolSet; workMode?: boolean; workProject?: string; clockProject?: string; folder?: { key: string; name: string; isNew?: boolean } } = {}
+    options: { problem?: string | null; groups?: readonly ToolGroup[]; set?: ToolSet; workMode?: boolean; workProject?: string; clockProject?: string; folder?: { key: string; name: string; isNew?: boolean }; notebookInk?: boolean } = {}
 ): Promise<Harness> {
     const { fetch, requests } = fakeFetch(routes);
     const logs: string[] = [];
@@ -100,6 +100,7 @@ export async function connect(
         ...(options.workProject ? { workProject: options.workProject } : {}),
         ...(options.clockProject ? { clockProject: options.clockProject } : {}),
         ...(options.folder ? { folder: options.folder } : {}),
+        ...(options.notebookInk ? { notebookInk: true } : {}),
     });
     const client = new Client({ name: 'unit-test', version: '1.0.0' });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

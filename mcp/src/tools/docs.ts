@@ -2,6 +2,7 @@
 // live into an open editor (the API applies them through Hocuspocus) and keep a snapshot for Undo.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { drawingSchema } from './drawingSchema.js';
 import { ApiError } from '../api.js';
 import { ToolError } from '../errors.js';
 import { dayOf, plural, quote, withUndo } from '../format.js';
@@ -10,6 +11,27 @@ import { zDocId, zId, zMarkdown, zSubjectName } from '../schemas.js';
 import { afterSubject, resolveSubject } from '../subjects.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
 import type { CanvasPreview, CanvasReport, CanvasUpdated, DocAppended, DocCreated, DocListItem, DocRead, DocUpdated, NoteAdded, SectionReplaced } from '../types.js';
+
+// NOTEBOOK_CANVAS_PLAN: notebook ink is listed only where the backend paints it (ctx.notebookInk: local development).
+// Elsewhere the canvas tools stay exactly as they were. The colours are made for the dark page (notebook-lab/studio.jsx).
+const INK_GUIDE =
+    'Ink colours (made for the dark page): black (warm white) for the title, labels and key lines; grey for captions, notes and dividers; ' +
+    'blue for section headings, icons and drawings; green for arrows and flow; orange only for step numbers and one or two highlights; violet and red rarely. ' +
+    'One role keeps one colour in every section (never a colour per section); no heavy fills (none or semi, pattern for a small accent). ' +
+    'Check it with preview_diagram theme "dark".';
+const INK_ADD =
+    'Notebook ink (local development): send drawing.ops instead of diagram for an editable pen drawing; afterBlockId puts it after a block. ' +
+    'Use unique ids, e.g. [{type:"path",id:"a",d:"M0 40 Q50 0 120 40",color:"green",arrow:12},{type:"text",id:"b",text:"Start",y:50}]; a shared group id moves new strokes together. ' +
+    INK_GUIDE;
+const INK_UPDATE =
+    'Notebook ink: preview_diagram first (shape ids, colours, revision), then send revision with drawing.ops: new path or text, move {id,dx,dy}, relabel {id,text}, ' +
+    'remove {id} or recolor {id,color} on a stroke or label; a group id moves the group; strokes not named stay as they are. convert:true redraws a classic board as ink (only when asked). ' +
+    INK_GUIDE;
+const INK_PREVIEW = 'For notebook ink it lists each shape’s id, colour, text and position (relative to its group), and the revision update_canvas needs.';
+
+// Keep tools/list small. Validate every operation against the full schema at call time.
+const ink = z.object({ ops: z.array(z.record(z.string(), z.unknown())).min(1).max(900) }).strict()
+    .pipe(drawingSchema).describe('path {id,d:single SVG path,arrow?,fill?,size?} or text {id,text,width?,px?,align?}. Include type, x/y, color and optional group. Edit by id with move {dx,dy}, remove, relabel {text}, or recolor {color} on a stroke or label.');
 
 /** What a box can be (backend/src/services/docs/canvas.ts CANVAS_KINDS): an icon, and its default shape. */
 export const CANVAS_KINDS = [
@@ -162,13 +184,16 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                 // DOC_PAGES_PLAN D5: a page inside a lesson is revised with it (its notes are the lesson's).
                 ...(doc.lesson ? [`part of the lesson ${quote(doc.lesson.title, 80)} (doc ${doc.lesson.docId})${doc.notes ? `, ${plural(doc.notes, 'note')} on it` : ''}`] : []),
             ].join(' · ');
+            const drawings = ctx.notebookInk && doc.drawingIds?.length
+                ? `\nNotebook drawings (${doc.drawingIds.join(', ')}). Their fences are fallbacks. Use preview_diagram for current ink and update_canvas with drawing and revision to edit.`
+                : '';
             const body = doc.markdown.trim() ? doc.markdown : '(empty doc)';
             // DOC_PAGES_PLAN §6: where it sits, and the pages inside it (read_doc each by its id).
             const path = doc.path?.length ? `\nInside: ${doc.path.map((p) => `${quote(p.title, 60)} (${p.id})`).join(' › ')}` : '';
             const pages = doc.pages?.length
                 ? `\n\nPages inside (${doc.pages.length}; get_doc_tree shows the whole tree, move_doc moves one):\n${doc.pages.map((p) => `- ${quote(p.title, 60)} · id ${p.id}${p.pages ? ` · ${plural(p.pages, 'page')} inside` : ''}`).join('\n')}`
                 : '';
-            return `${header}${path}\n\n${body}${pages}${doc.canEdit && doc.markdown.trim() ? `\n\n---\n${STUDY_NOTE_LINE}` : ''}`;
+            return `${header}${path}${drawings}\n\n${body}${pages}${doc.canEdit && doc.markdown.trim() ? `\n\n---\n${STUDY_NOTE_LINE}` : ''}`;
         }
     );
 
@@ -338,83 +363,141 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
         }
     );
 
-    defineTool(
-        server,
-        ctx,
-        'add_canvas',
-        {
-            title: 'Add a canvas (a diagram of boxes and arrows)',
-            description:
-                'Draw a diagram at the end of a doc that the user can drag, connect and edit: a system-design sketch, a request or data flow, a decision flow, a concept map. ' +
-                'For sequence, ER, state, class or timeline diagrams use a ```mermaid fence with append_to_doc. ' +
-                'It answers with what it drew and problems to fix (crossing arrows, a box with no arrows, too wide): fix them with update_canvas, look with preview_diagram. ' +
-                'read_doc shows the board as a ```canvas fence with its id; update_canvas changes it in place (Undo takes it back), keeping what the user arranged. ' +
-                'To put it under a heading, append the heading first, or write a ```canvas fence in any Markdown. ' +
-                "The text form (shapes, arrows, zones, colours, kinds, notes) is in create_doc's Markdown guide, without the fence.",
-            input: {
-                docId: zDocId,
-                diagram: z
-                    .string()
-                    .trim()
-                    .min(1, 'diagram is empty')
-                    .max(20_000, 'a diagram is at most 20 000 characters')
-                    .describe('The diagram in Mermaid flowchart syntax, without the ``` fence, e.g. "flowchart LR\\n  web([Web]) -->|HTTPS| api[API]\\n  api --> db[(Postgres)]".'),
-                height: z.number().int().min(240).max(1400).optional().describe('Height of the board in the doc, in pixels. Leave out: Kaaga fits the board.'),
+    // The classic canvas tools are listed exactly as before unless the backend paints notebook ink (ctx.notebookInk).
+    const inkOn = ctx.notebookInk === true;
+    const ADD_CANVAS =
+        'Draw a diagram at the end of a doc that the user can drag, connect and edit: a system-design sketch, a request or data flow, a decision flow, a concept map. ' +
+        'For sequence, ER, state, class or timeline diagrams use a ```mermaid fence with append_to_doc. ' +
+        'It answers with what it drew and problems to fix (crossing arrows, a box with no arrows, too wide): fix them with update_canvas, look with preview_diagram. ' +
+        'read_doc shows the board as a ```canvas fence with its id; update_canvas changes it in place (Undo takes it back), keeping what the user arranged. ' +
+        'To put it under a heading, append the heading first, or write a ```canvas fence in any Markdown. ' +
+        "The text form (shapes, arrows, zones, colours, kinds, notes) is in create_doc's Markdown guide, without the fence.";
+    const diagramInput = z
+        .string()
+        .trim()
+        .min(1, 'diagram is empty')
+        .max(20_000, 'a diagram is at most 20 000 characters')
+        .describe('The diagram in Mermaid flowchart syntax, without the ``` fence, e.g. "flowchart LR\\n  web([Web]) -->|HTTPS| api[API]\\n  api --> db[(Postgres)]".');
+    const heightInput = z.number().int().min(240).max(1400).optional().describe('Height of the board in the doc, in pixels. Leave out: Kaaga fits the board.');
+    const addBoard = async (docId: string, diagram: string, height: number | undefined) => {
+        const result = await api.post<DocAppended>(`/api/agent/docs/${docId}/append`, { markdown: canvasFence(diagram, height) });
+        return withUndo([`Added a canvas to doc ${result.id}.`, ...canvasLines(result.canvases)].join('\n'), result);
+    };
+    if (inkOn) {
+        defineTool(
+            server,
+            ctx,
+            'add_canvas',
+            {
+                title: 'Add a canvas or a notebook drawing',
+                description: `${ADD_CANVAS} ${INK_ADD}`,
+                input: {
+                    docId: zDocId,
+                    diagram: diagramInput.optional(),
+                    height: heightInput,
+                    drawing: ink.optional(),
+                    afterBlockId: zId('block').optional().describe('For drawings, insert after this block. Defaults to the end.'),
+                },
+                annotations: ADDS,
             },
-            annotations: ADDS,
-        },
-        async ({ docId, diagram, height }) => {
-            const result = await api.post<DocAppended>(`/api/agent/docs/${docId}/append`, { markdown: canvasFence(diagram, height) });
-            return withUndo([`Added a canvas to doc ${result.id}.`, ...canvasLines(result.canvases)].join('\n'), result);
-        }
-    );
+            async ({ docId, diagram, height, drawing, afterBlockId }) => {
+                if (drawing && diagram === undefined) {
+                    const r = await api.post<CanvasUpdated>(`/api/agent/docs/${docId}/canvas/new`, { drawing, height, afterBlockId });
+                    return withUndo(`Added notebook canvas ${r.canvasId} in doc ${r.id}. Check it with preview_diagram theme "dark".`, r);
+                }
+                if (diagram === undefined || drawing || afterBlockId) throw new ToolError('Send drawing (notebook ink) or diagram (a board), not both. afterBlockId is for drawings only.');
+                return addBoard(docId, diagram, height);
+            }
+        );
+    } else {
+        defineTool(
+            server,
+            ctx,
+            'add_canvas',
+            {
+                title: 'Add a canvas (a diagram of boxes and arrows)',
+                description: ADD_CANVAS,
+                input: { docId: zDocId, diagram: diagramInput, height: heightInput },
+                annotations: ADDS,
+            },
+            async ({ docId, diagram, height }) => addBoard(docId, diagram, height)
+        );
+    }
 
-    defineTool(
-        server,
-        ctx,
-        'update_canvas',
-        {
-            title: 'Change a canvas in place',
-            description:
-                "Change one canvas board of a doc by its id (read_doc shows it on the fence's first line: %% id: cv_…), keeping what the user arranged: boxes and arrows that stay keep their places and routes, " +
-                'new boxes go next to what they connect to, zones grow to hold them. ' +
-                'Either send small changes: add (lines in the canvas text form, e.g. "api --> cache[(Redis)]"; a box written again changes its label, shape, colour or kind; ' +
-                '"subgraph tier … end" with an existing zone id puts new boxes in that zone), remove (box ids, their arrows go too; or arrows like "a --> b"), rename (box id → new label). ' +
-                'Or send diagram: the whole new text (as read_doc printed it, edited). It answers like a write (size, zoom, problems to fix); the user can undo it.',
-            input: {
-                docId: zDocId,
-                canvasId: z
-                    .string()
-                    .trim()
-                    .regex(/^cv_[A-Za-z0-9_-]{12}$/, 'must be a canvas id like cv_Ab3dE6gH9jK0 (read_doc shows it on the fence’s first line)')
-                    .describe('The canvas to change: the id on its fence’s first line in read_doc (%% id: cv_…).'),
-                diagram: z.string().trim().min(1, 'diagram is empty').max(20_000, 'a diagram is at most 20 000 characters').optional().describe('The whole new diagram (text form, without the ``` fence). Not with add / remove / rename.'),
-                add: z.string().trim().min(1, 'add is empty').max(20_000, 'add is at most 20 000 characters').optional().describe('Lines to add, in the canvas text form, e.g. "api --> q[[Jobs]]@{ kind: queue }\\nq --> w[Worker]".'),
-                remove: z.array(z.string().trim().min(1).max(300)).min(1).max(300).optional().describe('Box ids to remove (with their arrows), or arrows written as "a --> b".'),
-                rename: z.record(z.string().max(40), z.string().max(1000)).optional().describe('Box id → its new label, e.g. {"lb": "L7 load balancer"}.'),
-                relayout: z
-                    .boolean()
-                    .optional()
-                    .describe(
-                        'true: lay the whole board out again instead of keeping every box where it is: needed for a new direction (flowchart TB / LR) or a board that reads badly. Boxes the user moved lose their places (they can undo). Leave out to keep the user’s arrangement.'
-                    ),
+    const UPDATE_CANVAS =
+        "Change one canvas board of a doc by its id (read_doc shows it on the fence's first line: %% id: cv_…), keeping what the user arranged: boxes and arrows that stay keep their places and routes, " +
+        'new boxes go next to what they connect to, zones grow to hold them. ' +
+        'Either send small changes: add (lines in the canvas text form, e.g. "api --> cache[(Redis)]"; a box written again changes its label, shape, colour or kind; ' +
+        '"subgraph tier … end" with an existing zone id puts new boxes in that zone), remove (box ids, their arrows go too; or arrows like "a --> b"), rename (box id → new label). ' +
+        'Or send diagram: the whole new text (as read_doc printed it, edited). It answers like a write (size, zoom, problems to fix); the user can undo it.';
+    const boardInput = {
+        docId: zDocId,
+        canvasId: z
+            .string()
+            .trim()
+            .regex(/^cv_[A-Za-z0-9_-]{12}$/, 'must be a canvas id like cv_Ab3dE6gH9jK0 (read_doc shows it on the fence’s first line)')
+            .describe('The canvas to change: the id on its fence’s first line in read_doc (%% id: cv_…).'),
+        diagram: z.string().trim().min(1, 'diagram is empty').max(20_000, 'a diagram is at most 20 000 characters').optional().describe('The whole new diagram (text form, without the ``` fence). Not with add / remove / rename.'),
+        add: z.string().trim().min(1, 'add is empty').max(20_000, 'add is at most 20 000 characters').optional().describe('Lines to add, in the canvas text form, e.g. "api --> q[[Jobs]]@{ kind: queue }\\nq --> w[Worker]".'),
+        remove: z.array(z.string().trim().min(1).max(300)).min(1).max(300).optional().describe('Box ids to remove (with their arrows), or arrows written as "a --> b".'),
+        rename: z.record(z.string().max(40), z.string().max(1000)).optional().describe('Box id → its new label, e.g. {"lb": "L7 load balancer"}.'),
+        relayout: z
+            .boolean()
+            .optional()
+            .describe(
+                'true: lay the whole board out again instead of keeping every box where it is: needed for a new direction (flowchart TB / LR) or a board that reads badly. Boxes the user moved lose their places (they can undo). Leave out to keep the user’s arrangement.'
+            ),
+    };
+    type BoardChange = z.output<z.ZodObject<typeof boardInput>>;
+    const updateBoard = async ({ docId, canvasId, diagram, add, remove, rename, relayout }: BoardChange) => {
+        const edits = add !== undefined || remove !== undefined || (rename !== undefined && Object.keys(rename).length > 0);
+        if (diagram === undefined && !edits) throw new ToolError('Send diagram (the whole new text), or add, remove or rename.');
+        if (diagram !== undefined && edits) throw new ToolError('Send diagram on its own, or add / remove / rename without it.');
+        const body = {
+            ...(diagram !== undefined ? { diagram: canvasBody(diagram) } : { ...(add !== undefined ? { add } : {}), ...(remove ? { remove } : {}), ...(rename ? { rename } : {}) }),
+            ...(relayout ? { relayout: true } : {}),
+        };
+        const result = await api.post<CanvasUpdated>(`/api/agent/docs/${docId}/canvas/${canvasId}`, body);
+        const lines = canvasLines(result.canvases);
+        if (!result.editId) return [`Canvas ${result.canvasId} in doc ${result.id} is unchanged: the change gives the board it already has.`, ...lines].join('\n');
+        return withUndo([`Updated canvas ${result.canvasId} in doc ${result.id}.`, ...lines].join('\n'), result);
+    };
+    if (inkOn) {
+        defineTool(
+            server,
+            ctx,
+            'update_canvas',
+            {
+                title: 'Change a canvas in place',
+                description: `${UPDATE_CANVAS} ${INK_UPDATE}`,
+                input: {
+                    ...boardInput,
+                    drawing: ink.optional(),
+                    revision: z.string().min(1).max(100).optional().describe('From preview_diagram: the drawing as you saw it.'),
+                    convert: z.boolean().optional().describe('true: redraw a classic board as notebook ink (only when asked).'),
+                },
+                annotations: CHANGES,
             },
-            annotations: CHANGES,
-        },
-        async ({ docId, canvasId, diagram, add, remove, rename, relayout }) => {
-            const edits = add !== undefined || remove !== undefined || (rename !== undefined && Object.keys(rename).length > 0);
-            if (diagram === undefined && !edits) throw new ToolError('Send diagram (the whole new text), or add, remove or rename.');
-            if (diagram !== undefined && edits) throw new ToolError('Send diagram on its own, or add / remove / rename without it.');
-            const body = {
-                ...(diagram !== undefined ? { diagram: canvasBody(diagram) } : { ...(add !== undefined ? { add } : {}), ...(remove ? { remove } : {}), ...(rename ? { rename } : {}) }),
-                ...(relayout ? { relayout: true } : {}),
-            };
-            const result = await api.post<CanvasUpdated>(`/api/agent/docs/${docId}/canvas/${canvasId}`, body);
-            const lines = canvasLines(result.canvases);
-            if (!result.editId) return [`Canvas ${result.canvasId} in doc ${result.id} is unchanged: the change gives the board it already has.`, ...lines].join('\n');
-            return withUndo([`Updated canvas ${result.canvasId} in doc ${result.id}.`, ...lines].join('\n'), result);
-        }
-    );
+            async ({ drawing, revision, convert, ...change }) => {
+                if (drawing || revision || convert !== undefined) {
+                    const { docId, canvasId, diagram, add, remove, rename, relayout } = change;
+                    if (!drawing || !revision || diagram || add || remove || rename || relayout !== undefined)
+                        throw new ToolError('Send only drawing, the revision from preview_diagram and, to redraw a board, convert.');
+                    const r = await api.post<CanvasUpdated>(`/api/agent/docs/${docId}/canvas/${canvasId}`, { drawing, revision, convert });
+                    return withUndo(`Updated notebook canvas ${r.canvasId} in doc ${r.id}. Check it with preview_diagram theme "dark".`, r);
+                }
+                return updateBoard(change);
+            }
+        );
+    } else {
+        defineTool(
+            server,
+            ctx,
+            'update_canvas',
+            { title: 'Change a canvas in place', description: UPDATE_CANVAS, input: boardInput, annotations: CHANGES },
+            updateBoard
+        );
+    }
 
     defineTool(
         server,
@@ -425,7 +508,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             description:
                 "A PNG of a doc's canvas board as the user sees it (boxes, zones, routed arrows, labels), with its report (size, zoom in a doc, problems to fix). " +
                 'Use it to check a board after drawing or changing it. The first canvas of the doc without a canvasId. ' +
-                'Mermaid blocks are drawn by the browser only: the server does not draw them yet.',
+                'Mermaid blocks are drawn by the browser only: the server does not draw them yet.' +
+                (inkOn ? ` ${INK_PREVIEW}` : ''),
             input: {
                 docId: zDocId,
                 canvasId: z
@@ -440,10 +524,12 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
         },
         async ({ docId, canvasId, theme }) => {
             const preview = await api.get<CanvasPreview>(`/api/agent/docs/${docId}/preview`, { canvasId, theme });
+            const summary = preview.shapes ? `Notebook canvas ${preview.canvasId} ${JSON.stringify(preview.shapes)}` : canvasLine(preview.report);
+            const version = inkOn && preview.revision ? `\nRevision ${preview.revision}` : '';
             return {
                 content: [
                     { type: 'image', data: preview.png, mimeType: 'image/png' },
-                    { type: 'text', text: `${canvasLine(preview.report)} (PNG ${preview.width}×${preview.height})` },
+                    { type: 'text', text: `${summary} (PNG ${preview.width}×${preview.height})${version}` },
                 ],
             };
         }

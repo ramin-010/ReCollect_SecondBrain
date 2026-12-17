@@ -456,6 +456,7 @@ Stages 1-3 built on dev; stage 4 (skip one review) waits for his yes. Nothing pu
 - A note's edit dialog shows "Revision · next <day> · <schedule>" with the same two links when the note has a coming review (`EditCaptureDialog`).
 - Done today: "Next <day>" from the server, "Mastered" only when the server says so (label "Mastered: every review done"), nothing for a stopped one. The empty Revise list no longer promises 1, 3, 7, 21.
 - The library and a path say **Stopped** (quiet) for a stopped doc (`StatusCell`). A doc stopped before any review was done reads "Not scheduled", as before.
+- The phone's Today row shows no done stamp at all, so stage 2's "the phone's Today row the same rule" needed no change.
 - Flows run like a person: `recollect/tests/shots/revision-schedule-fixes-flows.mjs`, 10 server checks OK; screens 947-957 (the Move dialog dark/light 1536 and dark 390, the stop confirm and toast, the change dialog, the note's line and after its stop, Done today after a reload, the library's Stopped). The QA account's overdue sample lost a few reviews to the flows' Change step (each moved to the standard schedule from today).
 - tsc 0, eslint clean on the changed files.
 

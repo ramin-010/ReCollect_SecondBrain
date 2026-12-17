@@ -327,6 +327,50 @@ describe('replace_section', () => {
     });
 });
 
+describe('notebook drawings', () => {
+    it('are listed only where the backend paints them: elsewhere the canvas tools are the classic ones', async () => {
+        h = await connect({});
+        const classic = (await h.client.listTools()).tools.filter((t) => ['add_canvas', 'update_canvas', 'preview_diagram'].includes(t.name));
+        expect(classic).toHaveLength(3);
+        for (const t of classic) {
+            expect(Object.keys(t.inputSchema.properties ?? {})).not.toContain('drawing');
+            expect(t.description).not.toMatch(/\bnotebook\b|\bink\b/i);
+        }
+        expect(classic.find((t) => t.name === 'add_canvas')!.inputSchema.required).toContain('diagram');
+        expect((await h.call('add_canvas', { docId: 'docA', drawing: { ops: [{ type: 'text', id: 'a', text: 'Hi' }] } })).isError).toBe(true);
+        expect(h.requests).toHaveLength(0);
+        await h.close();
+        h = await connect({}, { notebookInk: true });
+        const ink = (await h.client.listTools()).tools;
+        for (const name of ['add_canvas', 'update_canvas']) {
+            const tool = ink.find((t) => t.name === name)!;
+            expect(Object.keys(tool.inputSchema.properties ?? {})).toContain('drawing');
+            expect(tool.description).toContain('never a colour per section');
+        }
+    });
+
+    it('adds path and text, then sends revision-guarded edits through the canvas route', async () => {
+        const canvasId = 'cv_Ab3dE6gH9jK0';
+        const result = ok({ id: 'docA', canvasId, editId: 'e1' });
+        h = await connect({
+            'POST /api/agent/docs/docA/canvas/new': result,
+            ['POST /api/agent/docs/docA/canvas/' + canvasId]: result,
+        }, { notebookInk: true });
+        const drawing = { ops: [{ type: 'path', id: 'curve', d: 'M0 10 Q30 50 60 0' }, { type: 'text', id: 'tag', text: 'Note' }] };
+        expect((await h.call('add_canvas', { docId: 'docA', drawing })).text).toContain(canvasId);
+        expect(h.requests[0]!.body).toEqual({ drawing });
+        const edit = { ops: [{ type: 'move', id: 'curve', dx: 25, dy: 0 }, { type: 'recolor', id: 'tag', color: 'black' }] };
+        const args = { docId: 'docA', canvasId, drawing: edit };
+        expect((await h.call('update_canvas', args)).isError).toBe(true);
+        expect((await h.call('update_canvas', { ...args, revision: 'v1' })).isError).toBe(false);
+        expect(h.requests[1]!.body).toEqual({ drawing: edit, revision: 'v1' });
+        expect((await h.call('update_canvas', { ...args, revision: 'v1', drawing: { ops: [{ type: 'recolor', id: 'tag', color: 'neon' }] } })).isError).toBe(true);
+        expect((await h.call('add_canvas', { docId: 'docA', drawing, diagram: 'a --> b' })).isError).toBe(true);
+        expect((await h.call('add_canvas', { docId: 'docA', drawing: { ops: [{ type: 'path', id: 'bad', d: '<svg/>' }] } })).isError).toBe(true);
+        expect(h.requests).toHaveLength(2);
+    });
+});
+
 describe('add_canvas', () => {
     const DIAGRAM = 'flowchart LR\n  web([Web app]) -->|HTTPS| api[API]\n  api -.->|SQL| db[(Postgres)]:::blue';
     const report = { canvasId: 'cv_Ab3dE6gH9jK0', boxes: 3, arrows: 2, zones: 0, width: 520, height: 96, zoom: 1, warnings: [] };

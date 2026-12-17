@@ -38,6 +38,8 @@ export interface ToolContext {
     callTool?: (name: string, args: Record<string, unknown>, extra: unknown, via: Via) => Promise<CallToolResult>;
     /** The listed tools changed: the client is told (it lists again). */
     listChanged?: () => void;
+    /** NOTEBOOK_CANVAS_PLAN: the backend paints notebook ink (local development): the canvas tools take drawing.ops. */
+    notebookInk?: boolean;
 }
 
 /** TOOL_ACCESS_PLAN §2: listed (tools/list) and reachable (what a call may run) are two things. */

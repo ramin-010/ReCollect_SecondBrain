@@ -595,6 +595,12 @@ export interface ServerOptions {
     folder?: { key: string; name: string; isNew?: boolean };
     /** What a chat said it is, until its checkpoint (default: this server's own; a pooled server's is each request's). */
     chats?: ChatMemory;
+    /**
+     * NOTEBOOK_CANVAS_PLAN: notebook ink (pen drawings the backend paints in a local browser) is a trial on local
+     * development; production refuses it. Only a server told so lists ink's parameters and guide (a dev script's
+     * catalogue passes it; KAAGA_NOTEBOOK_INK=1 for a local stdio server). Every other listing keeps the classic canvas tools.
+     */
+    notebookInk?: boolean;
 }
 
 const INSTRUCTIONS_OF: Readonly<Record<ToolSet, string>> = { web: WEB_INSTRUCTIONS, code: INSTRUCTIONS, office: OFFICE_INSTRUCTIONS, excluded: EXCLUDED_INSTRUCTIONS, all: INSTRUCTIONS };
@@ -648,6 +654,7 @@ export function createKaagaServer(options: ServerOptions): McpServer {
         chats: options.chats ?? newChatMemory(),
         policy,
         listChanged: () => server.sendToolListChanged(),
+        ...((options.notebookInk ?? process.env['KAAGA_NOTEBOOK_INK'] === '1') ? { notebookInk: true } : {}),
     };
     // EASY_SETUP_PLAN §7: their own word on what this chat is moves it between a work folder's set and the full one
     // (the work brief turns into the full brief, and back); the tools list changes, the instructions stay.

@@ -16,6 +16,7 @@ export interface DocListItem {
 }
 
 export interface DocRead {
+    drawingIds?: string[];
     id: string;
     title: string;
     markdown: string;
@@ -126,6 +127,8 @@ export interface CanvasPreview {
     /** Base64 PNG. */
     png: string;
     report: CanvasReport;
+    revision?: string;
+    shapes?: unknown[];
 }
 
 export interface SectionReplaced {

@@ -40,6 +40,8 @@ export interface CatalogueOptions {
     trace?: (call: { tool: string; args: unknown; answer?: string }) => void;
     /** TOOL_ACCESS_PLAN §6.5: each call's tool, path, outcome and time, for the counts. */
     onCall?: (call: CallStat) => void;
+    /** NOTEBOOK_CANVAS_PLAN: the backend paints notebook ink (a dev script's catalogue only). */
+    notebookInk?: boolean;
 }
 
 /**
@@ -192,7 +194,7 @@ export async function handleMcpHttp(
 
 export async function openCatalogue(options: CatalogueOptions): Promise<Catalogue> {
     const api = new KaagaApi({ baseUrl: options.baseUrl, token: options.token, agentName: options.agentName, timeoutMs: options.timeoutMs ?? 30_000, log: () => {} });
-    const server = createKaagaServer({ api, agentName: options.agentName, problem: null, set: 'all' });
+    const server = createKaagaServer({ api, agentName: options.agentName, problem: null, set: 'all', ...(options.notebookInk ? { notebookInk: true } : {}) });
     const client = new Client({ name: 'kaaga-manager', version: '1.0.0' });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
