@@ -77,6 +77,8 @@ Headings `##`, short paragraphs, lists; a small GFM table where a comparison rea
 
 A doc can hold docs (pages), to any depth. When a note would pass about eight sections, or mixes a lesson with long practice, write an overview doc and a page per part: `create_doc` with `parentId` (the overview's id). Point to each page from the overview's text with its link line, `[Title](/docs/<id>)`, under the heading it belongs to. Never split a lesson that reads well as one doc. `get_doc_tree` shows a doc's pages (with `content: true`, all their text in one call); `move_doc` moves a page or reorders it.
 
+Where a doc goes: related docs that are not a course go in a folder (`create_folder`, then `create_doc` with the folder's id as `parentId`; `get_doc_tree` without a doc lists the folders); a course's lessons go under a subject; a part of one doc is a page.
+
 ## Worked example 1: a distributed cache
 
 ````markdown

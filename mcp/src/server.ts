@@ -248,6 +248,10 @@ export const TOOL_NAMES = [
     // DOC_PAGES_PLAN §6.2: a doc's pages as a tree, and moving a doc inside another.
     'get_doc_tree',
     'move_doc',
+    // DOC_FOLDERS_PLAN §5.3: folders in the docs list (create_doc and move_doc take a folder's id as parentId).
+    'create_folder',
+    'rename_folder',
+    'delete_folder',
     'empty_trash',
     'complete_revision',
     'move_revision',
@@ -367,6 +371,9 @@ export const TOOL_LEVELS: Readonly<Record<ToolName, 1 | 2 | 3>> = {
     restore_doc: 2,
     get_doc_tree: 1,
     move_doc: 2,
+    create_folder: 2,
+    rename_folder: 2,
+    delete_folder: 2,
     empty_trash: 3,
     complete_revision: 2,
     move_revision: 2,
@@ -486,6 +493,10 @@ export const TOOL_GROUPS: Readonly<Record<ToolName, ToolGroup>> = {
     restore_doc: 'manage',
     get_doc_tree: 'manage',
     move_doc: 'manage',
+    // DOC_FOLDERS_PLAN §5.4: unlisted on every budgeted door (found by find_tools), so they cost no list budget.
+    create_folder: 'manage',
+    rename_folder: 'manage',
+    delete_folder: 'manage',
     empty_trash: 'manage',
     complete_revision: 'manage',
     move_revision: 'manage',

@@ -188,8 +188,10 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                 ? `\nNotebook drawings (${doc.drawingIds.join(', ')}). Their fences are fallbacks. Use preview_diagram for current ink and update_canvas with drawing and revision to edit.`
                 : '';
             const body = doc.markdown.trim() ? doc.markdown : '(empty doc)';
-            // DOC_PAGES_PLAN §6: where it sits, and the pages inside it (read_doc each by its id).
-            const path = doc.path?.length ? `\nInside: ${doc.path.map((p) => `${quote(p.title, 60)} (${p.id})`).join(' › ')}` : '';
+            // DOC_PAGES_PLAN §6: where it sits, and the pages inside it (read_doc each by its id); DOC_FOLDERS_PLAN §5.1:
+            // the folder its top doc is in, above that.
+            const folder = doc.folder ? `\nFolder: ${quote(doc.folder.name, 80)} (${doc.folder.id})` : '';
+            const path = `${folder}${doc.path?.length ? `\nInside: ${doc.path.map((p) => `${quote(p.title, 60)} (${p.id})`).join(' › ')}` : ''}`;
             const pages = doc.pages?.length
                 ? `\n\nPages inside (${doc.pages.length}; get_doc_tree shows the whole tree, move_doc moves one):\n${doc.pages.map((p) => `- ${quote(p.title, 60)} · id ${p.id}${p.pages ? ` · ${plural(p.pages, 'page')} inside` : ''}`).join('\n')}`
                 : '';
@@ -222,7 +224,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                     .describe("A planned topic's id (get_path): the doc becomes its lesson (with revise the topic is done, else in progress)."),
                 revise: z.boolean().optional().describe('Schedule spaced revision (their usual days). Needs subject or topicId.'),
                 create_subject_if_missing: z.boolean().optional().describe('Create the subject if it is missing.'),
-                parentId: zDocId.optional().describe('Put it inside this doc, as a page.'),
+                parentId: zDocId.optional().describe('Put it inside this doc, as a page, or a folder.'),
             },
             annotations: ADDS,
         },
@@ -251,7 +253,9 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             const onPath = topicId && doc.topicStatus ? `, the note of topic ${topicId} (now ${doc.topicStatus.replace('_', ' ')})` : '';
             // DOC_PAGES_PLAN §6.2: a page is listed under its parent's pages; a link line points to it from the parent's text.
             const parentName = doc.parent?.title ? quote(doc.parent.title, 80) : `doc ${parentId}`;
-            lines.push(parentId ? `Created page ${quote(doc.title, 100)} inside ${parentName}${where}${onPath} · id ${doc.id}. It is listed under that doc's pages; to point to it from that doc's text, write the line [${doc.title}](/docs/${doc.id}) where it belongs.` : `Created doc ${quote(doc.title, 100)}${where}${onPath} · id ${doc.id}.`);
+            // DOC_FOLDERS_PLAN §5.1: a parentId that names a folder makes a doc in it (the server says which it was).
+            if (doc.folder) lines.push(`Created doc ${quote(doc.title, 100)} in folder ${quote(doc.folder.name, 80)}${where}${onPath} · id ${doc.id}.`);
+            else lines.push(parentId ? `Created page ${quote(doc.title, 100)} inside ${parentName}${where}${onPath} · id ${doc.id}. It is listed under that doc's pages; to point to it from that doc's text, write the line [${doc.title}](/docs/${doc.id}) where it belongs.` : `Created doc ${quote(doc.title, 100)}${where}${onPath} · id ${doc.id}.`);
             if (doc.nextRevision) lines.push(`Revision scheduled: first review ${doc.nextRevision}.`);
             else if (doc.subject) lines.push('Not scheduled for revision (schedule_revision starts it).');
             lines.push(...canvasLines(doc.canvases));

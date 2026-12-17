@@ -30,8 +30,8 @@ describe('the server', () => {
         // Nothing deletes docs or goals for good; a focus line or a milestone can be removed (undoable), a doc's blocks
         // (delete_blocks), a note on a lesson or a subject (remove_note), a pocket note while they allow it, and a subject
         // (empty at once with Undo, else only on their tap): TOOL_ACCESS_PLAN §4.7. §12: a task, and a topic (planned and
-        // empty at once with Undo, else only on their tap).
-        expect(tools.filter((t) => /delete|remove/i.test(t.name)).map((t) => t.name)).toEqual(['delete_task', 'remove_topic', 'remove_milestone', 'remove_focus', 'delete_blocks', 'remove_note', 'delete_pocket_note', 'delete_subject', 'remove_file']);
+        // empty at once with Undo, else only on their tap). DOC_FOLDERS_PLAN: a folder of docs (its docs stay, Undo).
+        expect(tools.filter((t) => /delete|remove/i.test(t.name)).map((t) => t.name)).toEqual(['delete_task', 'remove_topic', 'remove_milestone', 'remove_focus', 'delete_folder', 'delete_blocks', 'remove_note', 'delete_pocket_note', 'delete_subject', 'remove_file']);
     });
 
     it('marks reads read-only and writes not; every tool has a level (1 = reads), level 3 only asks', async () => {
@@ -130,7 +130,8 @@ describe('a tool set per door (MCP_MEMORY_PLAN §4.1)', () => {
         expect((await h.call('list_suggestions', {})).isError).toBe(false);
         expect((await h.call('use_read_tool', { name: 'list_suggestions', args: {} })).isError).toBe(false);
         const folder = await h.call('set_folder', { kind: 'build' });
-        expect(folder).toEqual({ text: 'No tool named "set_folder" here. Closest: set_reminder, set_revision_card, set_revision_schedule. find_tools("<the job>") shows what exists.', isError: true });
+        // DOC_FOLDERS_PLAN: the closest names share "folder" now (folders of docs; the web door has no project folder).
+        expect(folder).toEqual({ text: 'No tool named "set_folder" here. Closest: create_folder, delete_folder, rename_folder. find_tools("<the job>") shows what exists.', isError: true });
         expect(folder.text).not.toMatch(/disabled/);
         // §12.2 (B2): set_chat reads the hooks of the machine it runs on; on the web that is the backend's.
         const chat = await h.call('use_tool', { name: 'set_chat', args: { kind: 'study', by: 'user' } });

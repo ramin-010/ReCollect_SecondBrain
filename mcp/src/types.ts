@@ -11,8 +11,17 @@ export interface DocListItem {
     subject: string | null;
     updatedAt: string;
     snippet: string;
-    /** DOC_PAGES_PLAN: the titles of the docs above it, root first (an older server sends none). */
+    /** DOC_PAGES_PLAN: the titles of the docs above it, root first (an older server sends none). DOC_FOLDERS_PLAN §5.1:
+     *  led by the name of the folder its top doc is in. */
     path?: string[];
+    /** DOC_FOLDERS_PLAN: the folder its top doc is in (an older server sends none). */
+    folder?: DocFolderRef | null;
+}
+
+/** DOC_FOLDERS_PLAN: a folder of docs, as answers name it. */
+export interface DocFolderRef {
+    id: string;
+    name: string;
 }
 
 export interface DocRead {
@@ -32,6 +41,8 @@ export interface DocRead {
     pages?: Array<{ id: string; title: string; pages: number }>;
     /** DOC_PAGES_PLAN D5: the lesson a page inside one is revised with (null: none, or it is a lesson itself). */
     lesson?: { docId: string; title: string } | null;
+    /** DOC_FOLDERS_PLAN: the folder of the doc at the top of its trail (or its own); an older server sends none. */
+    folder?: DocFolderRef | null;
 }
 
 /** GET /api/agent/docs/tree (DOC_PAGES_PLAN §3.4). */
@@ -45,12 +56,36 @@ export interface DocTreeNode {
     updatedAt: string;
     lesson: boolean;
     markdown?: string;
+    /** DOC_FOLDERS_PLAN §4.3: without a docId, the folder a top-level doc is in (an older server sends none). */
+    folder?: DocFolderRef | null;
 }
 
 export interface DocTree {
     root: { id: string; title: string; path: Array<{ id: string; title: string }> } | null;
     nodes: DocTreeNode[];
     left: Array<{ id: string; title: string; chars: number }>;
+    /** DOC_FOLDERS_PLAN §4.3: without a docId, every folder of theirs, A to Z, with its live docs counted (an older server sends none). */
+    folders?: Array<DocFolderRef & { docs: number }>;
+}
+
+/** POST /api/agent/doc-folders: skipped = ids that are not their own top-level docs. */
+export interface DocFolderMade extends DocFolderRef {
+    docs: number;
+    skipped?: string[];
+    editId: string;
+}
+
+/** PATCH /api/agent/doc-folders/:id (editId null: it had that name already). */
+export interface DocFolderRenamed extends DocFolderRef {
+    before: string;
+    docs: number;
+    editId: string | null;
+}
+
+/** POST /api/agent/doc-folders/:id/delete: docs = its live docs, now at the top level. */
+export interface DocFolderDeleted extends DocFolderRef {
+    docs: number;
+    editId: string;
 }
 
 /** What the API says about a canvas a write made (backend/src/services/docs/diagram/resolve.ts). */
@@ -82,6 +117,8 @@ export interface DocCreated {
     canvases?: CanvasReport[];
     /** DOC_PAGES_PLAN: the doc it was made inside (an older server sends none). */
     parent?: { id: string; title: string | null };
+    /** DOC_FOLDERS_PLAN F9: the folder it was made in, when parentId named a folder. */
+    folder?: DocFolderRef;
 }
 
 /** PATCH /api/agent/docs/:id */
@@ -95,6 +132,8 @@ export interface DocUpdated {
     editId: string | null;
     /** DOC_PAGES_PLAN: after a move, the doc it is inside now (null: the top level). */
     parent?: { id: string; title: string | null } | null;
+    /** DOC_FOLDERS_PLAN F9: after a move into a folder, that folder (null otherwise; an older server sends none). */
+    folder?: DocFolderRef | null;
 }
 
 export interface DocAppended {

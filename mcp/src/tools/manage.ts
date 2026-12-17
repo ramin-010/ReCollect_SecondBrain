@@ -8,7 +8,7 @@ import { ToolError } from '../errors.js';
 import { KIND_WORDS, kindOfWord } from '../folders.js';
 import { comingDays, dayOf, plural, quietly, quote, withUndo } from '../format.js';
 import { userTimeZone } from '../timezone.js';
-import type { DocTree, DocTreeNode, DocUpdated, TopicByDoc, TopicCreated } from '../types.js';
+import type { DocFolderDeleted, DocFolderMade, DocFolderRenamed, DocTree, DocTreeNode, DocUpdated, TopicByDoc, TopicCreated } from '../types.js';
 import { parseScheduleText, SAME, SCHEDULE_FORMS, type ScheduleRule } from '../schedule.js';
 import { zDay, zDocId, zId } from '../schemas.js';
 import { ADDS, CHANGES, READ_ONLY, defineTool, type ToolContext } from '../tool.js';
@@ -217,8 +217,18 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
             const row = (n: DocTreeNode) =>
                 `${'  '.repeat(n.depth)}- ${quote(n.title, 80)} · id ${n.id} · ${sizeOf(n.chars)} · updated ${dayOf(n.updatedAt, zone)}${n.pages ? ` · ${plural(n.pages, 'page')} inside` : ''}${n.lesson ? ' · lesson' : ''}`;
             if (!tree.root) {
-                if (!tree.nodes.length) return 'No docs yet.';
-                return [`${plural(tree.nodes.length, 'top-level doc')}, most recently updated first (with a docId, the pages inside one):`, ...tree.nodes.map(row)].join('\n');
+                const folders = tree.folders ?? [];
+                if (!tree.nodes.length && !folders.length) return 'No docs yet.';
+                if (!folders.length) return [`${plural(tree.nodes.length, 'top-level doc')}, most recently updated first (with a docId, the pages inside one):`, ...tree.nodes.map(row)].join('\n');
+                // DOC_FOLDERS_PLAN §5.1: each folder (A to Z) with its docs one step in, then the docs outside every folder.
+                const known = new Set(folders.map((f) => f.id));
+                const loose = tree.nodes.filter((n) => !n.folder || !known.has(n.folder.id));
+                const lines = [`${plural(folders.length, 'folder')} and ${plural(loose.length, 'doc')} outside ${folders.length === 1 ? 'it' : 'them'}, most recently updated first (with a docId, the pages inside one):`];
+                for (const f of folders) {
+                    lines.push(`▸ Folder ${quote(f.name, 80)} · id ${f.id} · ${f.docs ? plural(f.docs, 'doc') : 'empty'}`);
+                    lines.push(...tree.nodes.filter((n) => n.folder?.id === f.id).map((n) => `  ${row(n)}`));
+                }
+                return [...lines, ...loose.map(row)].join('\n');
             }
             const where = tree.root.path.length ? `, inside ${tree.root.path.map((p) => `${quote(p.title, 60)} (${p.id})`).join(' › ')}` : '';
             const lines = [`${quote(tree.root.title, 80)}${where}: ${plural(tree.nodes.length - 1, 'page')} inside${depth ? ` (${depth} level${depth === 1 ? '' : 's'} down)` : ''}.`, ...tree.nodes.map(row)];
@@ -237,19 +247,19 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         ctx,
         'move_doc',
         {
-            title: 'Move a doc inside another, or reorder it',
+            title: 'Move a doc into another doc or a folder, or reorder it',
             description:
-                'Put a doc inside another doc as its page (parentId), take it out to the top level (parentId: "top"), or change its place among its sibling pages (after: a sibling\'s id, or "start"). ' +
-                "Everything inside it moves with it. A lesson can't go inside another lesson. The user can undo it.",
+                'Put a doc inside another doc as its page (parentId), into one of their folders (parentId: the folder\'s id), take it out to the top level and out of its folder (parentId: "top"), ' +
+                'or change its place among its sibling pages (after: a sibling\'s id, or "start"). Everything inside it moves with it. The user can undo it.',
             input: {
                 docId: zDocId,
-                parentId: z.string().trim().min(1).max(64).optional().describe('The doc to put it inside, or "top" for the top level.'),
+                parentId: z.string().trim().min(1).max(64).optional().describe('A doc\'s id (it becomes a page), a folder\'s id (it sits in that folder), or "top".'),
                 after: z.string().trim().min(1).max(64).optional().describe('A page of the same parent to go after, or "start" to go first.'),
             },
             annotations: CHANGES,
         },
         async ({ docId, parentId, after }) => {
-            if (parentId === undefined && after === undefined) throw new ToolError('Say where it goes: parentId (a doc id, or "top") and/or after (a sibling page\'s id, or "start").');
+            if (parentId === undefined && after === undefined) throw new ToolError('Say where it goes: parentId (a doc id, a folder id, or "top") and/or after (a sibling page\'s id, or "start").');
             const moved = await api.patch<DocUpdated>(`/api/agent/docs/${docId}`, {
                 ...(parentId !== undefined ? { parentId: parentId === 'top' ? null : parentId } : {}),
                 ...(after !== undefined ? { after } : {}),
@@ -258,6 +268,70 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
             if (!moved.editId || !change) return `${quote(moved.title)} is already there.`;
             const into = moved.parent ? ' Everything inside it moved with it.' : '';
             return withUndo(`Moved ${quote(moved.title)}${change.slice('moved it'.length)} · id ${moved.id}.${into}`, moved);
+        }
+    );
+
+    // DOC_FOLDERS_PLAN §5.3: folders in their docs list (a named group of docs, one level; nothing about learning).
+    // create_doc and move_doc take a folder's id as parentId; get_doc_tree without a docId lists the folders.
+    defineTool(
+        server,
+        ctx,
+        'create_folder',
+        {
+            title: 'Make a folder',
+            description:
+                'Make a folder in their docs list, to keep related docs together without being a course topic or a page inside one doc. ' +
+                'docIds puts their own top-level docs in it now; create_doc and move_doc take its id as parentId. The user can undo it.',
+            input: {
+                name: z.string().trim().min(1).max(80).describe('The folder name (up to 80 characters).'),
+                docIds: z.array(zDocId).max(200).optional().describe('Their own top-level docs to put in it now.'),
+            },
+            annotations: ADDS,
+        },
+        async ({ name, docIds }) => {
+            const f = await api.post<DocFolderMade>('/api/agent/doc-folders', { name, ...(docIds?.length ? { docIds } : {}) });
+            const inIt = f.docs ? ` (${plural(f.docs, 'doc')} put in it)` : '';
+            const skipped = f.skipped?.length
+                ? ` Not put in, as they are not their own top-level docs: ${f.skipped.join(', ')} (move_doc with the folder's id lifts a page out into it).`
+                : '';
+            return withUndo(`Made the folder ${quote(f.name)} · id ${f.id}${inIt}.${skipped}`, f);
+        }
+    );
+
+    defineTool(
+        server,
+        ctx,
+        'rename_folder',
+        {
+            title: 'Rename a folder',
+            description: 'Rename one of their folders. The user can undo it.',
+            input: {
+                folderId: zId('folder').describe('The folder (get_doc_tree without a docId lists them with ids).'),
+                name: z.string().trim().min(1).max(80).describe('The new name (up to 80 characters).'),
+            },
+            annotations: CHANGES,
+        },
+        async ({ folderId, name }) => {
+            const f = await api.patch<DocFolderRenamed>(`/api/agent/doc-folders/${encodeURIComponent(folderId)}`, { name });
+            if (!f.editId) return `The folder ${quote(f.name)} has that name already · id ${f.id}.`;
+            return withUndo(`Folder ${quote(f.before)} is now ${quote(f.name)} · id ${f.id}.`, f);
+        }
+    );
+
+    defineTool(
+        server,
+        ctx,
+        'delete_folder',
+        {
+            title: 'Delete a folder',
+            description: 'Delete one of their folders; the docs in it stay, at the top level (no doc is deleted). The user can undo it.',
+            input: { folderId: zId('folder').describe('The folder (get_doc_tree without a docId lists them with ids).') },
+            annotations: CHANGES,
+        },
+        async ({ folderId }) => {
+            const f = await api.post<DocFolderDeleted>(`/api/agent/doc-folders/${encodeURIComponent(folderId)}/delete`, {});
+            const docs = f.docs ? `; its ${plural(f.docs, 'doc')} ${f.docs === 1 ? 'is' : 'are'} at the top level again` : ' (it was empty)';
+            return withUndo(`Deleted the folder ${quote(f.name)}${docs}.`, f);
         }
     );
 

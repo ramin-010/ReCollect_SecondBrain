@@ -62,6 +62,8 @@ export const LIFECYCLE: ReadonlyArray<{ thing: string; adds: readonly string[]; 
     { thing: 'lock line', adds: ['show_on_lock_screen'], changes: ['show_on_lock_screen'], removes: ['clear_lock_line'] },
     { thing: 'pocket note', adds: ['add_pocket_note'], changes: ['update_pocket_note'], removes: ['delete_pocket_note'] },
     { thing: 'doc', adds: ['create_doc', 'append_to_doc', 'insert_blocks', 'add_canvas'], changes: ['update_doc', 'replace_section', 'edit_doc_part', 'update_block', 'move_blocks', 'update_canvas', 'move_doc'], removes: ['trash_doc', 'delete_blocks'] },
+    // DOC_FOLDERS_PLAN §5.3: a folder of docs (move_doc puts a doc in one or takes it out).
+    { thing: 'folder', adds: ['create_folder'], changes: ['rename_folder', 'move_doc'], removes: ['delete_folder'] },
     { thing: 'revision card', adds: ['set_revision_card'], changes: ['set_revision_card'], removes: ['edit_doc_part'] },
     { thing: 'subject', adds: ['create_subject'], changes: ['update_subject'], removes: ['delete_subject'] },
     { thing: 'topic on a path', adds: ['plan_topics'], changes: ['update_topic'], removes: ['remove_topic'] },
