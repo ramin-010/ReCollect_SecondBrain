@@ -238,3 +238,41 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 - `folderOf(nodes, folders, id)` is in `lib/docs/tree.ts`. `docApi` has `listFolders`, `createFolder`, `renameFolder`, `deleteFolder`, and `createDoc({ folderId })`.
 - `tests/shots/doc-folders.mjs` exists: extend it for stage 2's walk, with numbers from STATE §7's next free one, and match names exactly (the QA page "Practice problems").
 - Nothing in this stage dispatches `docs:library`; the sidebar's section adds that.
+
+### Stage 3 (12-18 night, Opus): agents
+
+**Commits** (not pushed): backend `3fb41ab`; this section in the root repo. **The `mcp/` part is built and tested but not committed**, because `find.test.ts` misses its held gate by one query (below). It waits in the root repo's working tree: `mcp/src/server.ts`, `src/cards.ts`, `src/tools/manage.ts`, `src/tools/docs.ts`, `src/types.ts`, `README.md`, `skills/kaaga-notes/SKILL.md`, `test/fixtures/find-queries.json`, `test/unit/catalogue.test.ts`, `test/unit/server.test.ts`, and the new `test/unit/folders.test.ts`. `mcp/dist` on dev is built from it (12-18 night), so dev's backend and Ask Kaaga already have the three tools.
+
+**The find gate (his call, or Fable's):** held first place is 67 of 84 = 79.76% (the gate is 80%). "group my AlgoMaster notes together" answers `create_folder` first; "put these docs in one place without making a course" answers `move_doc`, `create_folder`, `update_canvas`. No existing query lost first place (every fixture query's first tool, dumped before and after, compared). Whole set: first 85.8%, top 3 97.3% of 261; held top 3 96.4%; the tune set 88.7% / 97.7% of 177; every tune query answers its tool first. The cards were written once, from §0's words and the tune queries, and were not changed after the result. The ways to green, none of them the builder's:
+1. Accept `move_doc` as a right answer to that query (it is one when the folder exists): 68/84 = 80.95%.
+2. Move the query to the tune set: 67/83 = 80.72%.
+3. Change `create_folder`'s card for it.
+
+**List sizes** (after the change): the code list 40,051 of 42,000 (+13); the web list 23,998 of 24,000 (+13: §5.2's wording fits); `find_tools {}` 5,676 of 6,000 characters.
+
+**Tests** (the runs after the last change):
+- Backend `tests/integration/agent-doc-folders.test.ts` (new) 6/6: the tree (each top-level doc with its folder, a shared doc's folder null, `folders` A to Z with an empty one, nothing new with a `docId`); create and move by a folder id, "top" out of a folder and its Undo, a page moved inside a doc leaving its folder, 404 naming both for an unknown id and another user's folder; read and search naming the folder; `create_folder` with skipped ids, its row and its Undo (a doc taken from another folder goes back); `rename_folder` and its Undo, unless renamed since; `delete_folder` (docs in the trash counted out of the answer but put back) and its Undo, also as "(restored)"; a `read`-only token 403, another user's folder 404, an unknown key refused, take-back.
+- With `doc-folders`, `agent-doc-pages`, `agent-docs` (two exact shapes gain `folder: null`), `doc-pages`, `docs` and `manager-tools`: 76/76 in one run. `tool-access`, `manager-tools-2`, `assistant-catalogue`, `assistant-doc` and `assistant-engine` against the new dist: 26/26. Unit `agentWrites` and `apiTokens` 101/101. `tsc` 0, both halves.
+- mcp: `folders.test.ts` (new) 7/7; with `catalogue`, `cards`, `pages`, `docs`, `manage`, `server`, `find` and `remote-door`: 116/117, the one red being find's held first place. `npm.cmd run typecheck` 0.
+
+**Live check on dev** (a temporary script through `openCatalogue` on `qa@recollect.local`, no AI): `create_folder`, `create_doc` with the folder as `parentId`, `get_doc_tree` (the folder with its doc one step in), `read_doc` (its Folder line), `rename_folder`, `move_doc` to "top" ("…, out of folder …"), `delete_folder` ("it was empty"), then `undo_edit` of each, newest first, each checked in the database: passed. The five edit rows said "taken back by Folders QA". The script, its doc, folder, edit rows and token were deleted afterwards, so QA is as it was and Home shows none of them. For his review on dev, a chat makes a folder and Home › From your agent shows the row with Undo.
+
+**How the build differs from the plan:**
+1. **Eight find queries, not six.** The plan's six give `rename_folder` and `delete_folder` one each, and the fixture test wants two per tool. Added as tune queries: "change the name of my AlgoMaster folder" and "remove the AlgoMaster folder, the docs stay". The two held ones are the plan's, written before the cards.
+2. **`POST /api/agent/doc-folders` takes `docIds`** (the tool's input), and answers `docs` (its live docs) and `skipped` (ids that are not their own top-level docs). The tool says which were left out.
+3. **`create_folder`'s Undo also puts back a doc it took from another folder**, while that folder exists and the doc is still loose (`undoData.from`). The plan only said to delete the folder.
+4. **`folder_update` keeps `before.name` and `after.name`**, so "unless renamed since" can be checked. A renamed-since or deleted folder counts as undone with nothing changed (as a doc's title does).
+5. **`folder_delete`'s Undo** counts the folder as already back when a folder of theirs has its id. A name taken since is cut so " (restored)" fits in 80 characters.
+6. **The write and its edit row are one transaction.** `createFolder`, `renameFolder` and `deleteFolder` take an optional log callback.
+7. **The search path's folder is put in `searchDocsForAgent`, not in the shared `searchDocs`** (the app's finder reads that). Each agent hit gets `folder` and `path` led by the folder's name, so an older kaaga-setup prints it too. **Stage 2:** when docSearch's `withPaths` gains the folder for the app, take it out of `searchDocsForAgent`, or agents see it twice. `agent-doc-folders.test.ts` pins the exact paths (`['AlgoMaster', 'CAP theorem']`, `['AlgoMaster']`), so a double fails there.
+8. **`move_doc` names the folder a doc leaves**: "moved it to the top level, out of folder X" (also into a doc). Its answer into a folder is the plan's "Moved "X" into folder "AlgoMaster"". Its title is now "Move a doc into another doc or a folder, or reorder it". The stale lesson sentence went from its description and from the README's row too (a fourth place, besides the three §2 named).
+9. **`read_doc`'s folder** is the folder of the doc at the top of its trail. A trail cut by a doc they can't open shows none (that top is not a top-level doc of theirs).
+10. **`server.test.ts`**: two expectations follow the new tools. The delete/remove names gain `delete_folder`, and the web's "No tool named set_folder" now suggests `create_folder, delete_folder, rename_folder` (`closestNames` shares "folder").
+11. **The kaaga-notes line** is a short paragraph of its own after "Pages inside a doc".
+
+**What stage 4 should know:**
+- First his call on the find gate; then commit the `mcp/` files above by path in the root repo. `mcp/dist` needs no rebuild unless the cards change.
+- kaaga-setup now has 106 tools (STATE §2 says 103).
+- Ask Kaaga lists the three folder tools (the `all` set). Asked in Read, it withholds `move_doc` (DOC_WRITE_TOOLS) but not `create_folder`, which can put the open doc in a folder through `docIds`. His call whether Read should withhold the folder tools too.
+- `folderNamesFor(userId, rootIds)` (`services/docs/docFolders.service.ts`) is the helper §4.2 names, for stage 2's `GET /api/docs/:id` folder and the search path.
+- An agent's folder rows on Home have no doc (`docId` null): the summary and Undo only.
