@@ -359,3 +359,34 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - **Undo of a quiz-only agent edit** also puts back the name and description of that time, because `before` always carries both (as it did before this stage). A rename made in the app since would be undone with it. Carrying only what changed is a small fix in `agentSubjects.service.ts`, left alone tonight because `services/agent/*` belongs to another worker.
 - The backend's `settingsLine` gives the agent wording, but mcp formats its own text, so mirror it there or add the line to an answer.
 - The web and code tool lists must keep their sizes (§6). Run `find.test.ts` from PowerShell; another worker is changing `mcp/` tonight, so check `git status` before staging.
+
+### Stage 2: agents read and set the settings (12-18 night, Opus)
+
+**Commits:**
+- backend `5e1bfea`: `settings` and `subject` on the recall route; the subject edit's Undo puts back only what that edit changed.
+- root `3b665d6`: `update_subject`'s `quiz`, `get_quiz_results` by subject and its settings line, the `quiz_me` playbook, the skill's §3c, cards, README, find queries.
+
+**Tests**, all run after the last change, no AI call:
+- Backend: `tool-access` + `manager-tools-2` 13/13 (`recollect_test_quiz`); typecheck 0 (both halves); `assistant-catalogue`, `assistant-doc`, `assistant-engine` 9/9 against the new mcp dist.
+- mcp: `pocket`, `manage`, `cards`, `server`, `catalogue`, `find` 54/54; typecheck 0. `quiz_me` is 674 of 1,400 characters.
+- find_tools on the web door: held first 81.2% (69/85), top 3 96.5%; whole first 86.4%, top 3 97.3% of 264. The held "set my DSA quizzes to 10 questions" was written before the cards and answers `update_subject` first; the tune ones answer first too. Compared query by query before and after the cards, no other query's first answer changed.
+- List sizes: code 40,051 of 42,000 and web 23,998 of 24,000 (unchanged), `find_tools {}` 5,721 of 6,000 (+45, the two titles).
+- Live check on dev through the MCP catalogue, QA account, subject DSA: `get_quiz_results { subject }`, `update_subject` quiz, `get_quiz_results` by topic and by doc (the new values on the first line), `undo_edit`, the defaults again. QA's DSA was left on the defaults.
+
+**Where the build differs from the plan:**
+1. **The recall route** also answers `subject { _id, name }` (null when none) beside `settings`, because the settings line names the subject. Its `tests` (§5.3) are stage 3's.
+2. **`get_quiz_results { subject }`** reads `GET /api/subjects` (already on the token allowlist) and matches the id first, then the name. This stage it answers the settings line and a pointer ("A lesson's past quizzes and weak spots: get_quiz_results with its topicId"). Lessons passed, exams and the lessons an exam covers need stage 3's summary route.
+3. **One wording:** `update_subject`'s answer uses the settings line's words (`· quiz: 8 questions, hard, applied, typed answers, pass mark 80%; exam 15 questions`), not the plan's shorter "typed … (exam 15)", and adds "(the defaults)" after a reset.
+4. **Titles:** "Rename a subject, describe it, or set its quiz settings" and "Quiz settings and Recall results". Both descriptions gain a sentence; nothing listed changed.
+5. **The skill's §3c** now calls `get_quiz_results` before any quiz on a topic (it was only after a Recall), since the settings apply to every quiz. It names `update_subject { subject, quiz }` for changes on their word. §3b's test wording waits for stage 3.
+6. **The subject edit's Undo** (stage 1's leftover): `before` holds the name only when renamed, the description only when it changed, and of the quiz settings only the values that changed, as they were (`before.quiz`, e.g. `{ count: 5 }`). Undo merges those values into the settings as they are now, in a transaction holding the subject's row, so a rename, a description or another quiz value changed in the app since is kept. Rows logged earlier undo as before: their name and description, and stage 1's whole `quizSettings` (dev only).
+   - **Not built, his call:** a value the edit changed and that was changed again since still goes back to the edit's old value, as subject undos always did. The folder rename's Undo skips in that case; the brief asked only for "only what changed".
+7. **An older server:** `update_subject` with `quiz` says the server keeps no quiz settings yet; `get_quiz_results` prints no settings line when the route sends none.
+8. **The input is strict:** an unknown key inside `quiz` is refused by the tool, as the server would.
+
+**What stage 3 should know:**
+- `GET /api/topics/:id/recall` carries `settings` and `subject`. Add `tests` there, and `kind: 'review'` on its `sets`.
+- `?by=doc` is still 404 for a doc that is not a topic's (a page under a lesson, a note's doc). `get_quiz_results { docId }` for those needs `GET /api/tests?docId=`.
+- The subject branch of `get_quiz_results` is the place for the summary: replace its second line.
+- find's held set has one first place to spare: 69 of 85. If "give me a test on this lesson" (held) misses first, 69 of 86 (80.2%) still passes; any further held miss then fails the gate. The playbook query "test me on caching, don't show the answers yet" answers `quiz_me` today; a `test_lesson` playbook may compete for it.
+- The skill's wrong tool name (§2's last bullet) is fixed already.
