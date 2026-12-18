@@ -565,13 +565,14 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 **Commits:**
 - backend `32a5ecc`: `POST /api/tests { subjectId, topicIds?, fresh? }`, `startExam` and `finishExam`, `lessonsBlock`, `shareOut`, the exam's task and request, the schema's `lesson`, held answers, the first answer standing in a test or an exam, `liveExam` on the summary, the tests.
 - recollect `a154e72`: "Take the exam" on the subject's line, the exam step, the sheet's exam mode, the walk's `PART=6`.
+- Follow-up after review: recollect `6e689de`. A resumed exam with a gap moves on to the next question with no answer yet (by index it would have asked held ones again, and their 409s would have dropped his answers). "Start over" is a test's only. A test whose reply was lost reads itself again on 409.
 
 **Tests**, all run after the last change, no AI call:
 - Backend unit: `tests/unit/recall` 130/130. `shareOut` at its edges and never over the max; `lessonsBlock`'s labels, order and escaping; the exam's task line by line with its caps (20 earlier questions, 8 weak spots) and multiple choice; the request's cache breakpoints. The schema without `options`, `correct` and `lesson` still has its hash from before stage 5, and a default review's task is still stage 1's pinned literal.
 - Backend integration (`recollect_test_quiz`): `exams.test.ts` (new) 9/9. With `tests.test.ts` and `recall.test.ts`: 51/51. `agent-tests` and `coach`: 20/20. Typecheck 0 (both halves).
 - App: `tsc` 0, eslint clean on the changed files.
-- `PART=6 node tests/shots/quiz-tests.mjs` 22/22 checks on dev (QA, DSA). The summary and every `/api/tests` and `/api/recall` call are route mocks; a typed answer is held after a pause and q4 fails once. The server's exams were read before and after: nothing made.
-- Stage 4's typed walk, rerun after the sheet's change: 19/19. Stage 5's choice walk: no failing check. Both sent their pictures to the scratchpad, so 1028-1039 are untouched.
+- `PART=6 node tests/shots/quiz-tests.mjs` 24/24 checks on dev (QA, DSA), after the follow-up. The summary and every `/api/tests` and `/api/recall` call are route mocks; a typed answer is held after a pause and q4 fails once. It also walks a resume with a gap (q1 and q3-q5 held): "Question 2 of 5" with "Finish exam", only q2 sent, then the result. The server's exams were read before and after: nothing made.
+- Stage 4's typed walk, rerun after the follow-up: 19/19. Stage 5's choice walk: 21/21. Both sent their pictures to the scratchpad, so 1028-1039 are untouched.
 
 **Screens** (QA, 1536×730 at 1.25):
 - 1040 `subject-exam-line-light` (the line with "Take the exam")
@@ -593,7 +594,7 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 7. **The finish's `answers`** carry `docId`, `answered`, `answer` (his text, or the option's text) and `choice` beside the plan's fields. An unanswered question reads "Not answered." with its source quote. Lessons come in path order; a question with no lesson counts in the percent but in no lesson's row. `review` is null.
 8. **Weak spots:** a question with no lesson opens none. Stage 3's recorded exam puts those on the subject; the app's exam doesn't.
 9. **The first answer stands** (the brief's fix of stage 5's hole), in a test and an exam: 409 `ALREADY_ANSWERED`, checked before any model call and again under the set's row lock, where the attempt is created rather than upserted. A review still replaces its attempt. A failed grading stores nothing, so it can be tried again.
-10. **`liveExam`** on `GET /api/tests/summary`: the line reads "Continue the exam", and the step offers "Continue the exam" and "Start a new one" (fresh, on the ticked lessons). Resuming ignores the ticks.
+10. **`liveExam`** on `GET /api/tests/summary`: the line reads "Continue the exam", and the step offers "Continue the exam" and "Start a new one" (fresh, on the ticked lessons). Resuming ignores the ticks. The sheet offers no "Start over" on an exam: on one resumed through "Continue the exam" it would have started a new exam on the done lessons, not the ticked ones.
 11. **The step:**
     - A lead line, then the settings line above the lessons, so a long path never pushes it out of sight.
     - Each lesson has its status. Clicking the row or the tick toggles it.
@@ -603,7 +604,8 @@ The order puts **his own chat running a test** (his words: "agent scores answers
     - The title is "Writing your exam", then "Question N of M", "All N answered" while scoring, and "Your result" at the end. The subject stays on the line above.
     - The first question notes the lessons left out or asked from their start.
     - "Finish without it" or "Finish without them", by count.
-    - A 409 `ALREADY_ANSWERED` on a retry counts as held.
+    - A 409 `ALREADY_ANSWERED` on a retry counts as held. In a test, a 409 reads the test again, so the stored grade shows.
+    - An exam moves on to the next question with no answer yet, and "Finish exam" shows when no other question is open (a resumed exam can hold answers after its first open one).
     - A cap or a failure mid-exam is a failed answer, never the whole-sheet fallback.
     - Done at the summary's end is not focused, so the result opens at its top.
     - "Copy exam prompt" replaces "Copy test prompt" for an exam.
@@ -618,6 +620,6 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 **What stage 7 should know:**
 - The full suites are still to run: the backend's recall, tests, agent and learning suites, the full integration suite once, mcp `npm.cmd test`, and the app's `tsc` and eslint.
 - The 390-wide and dark screens still to take: the step, the exam sheet (question, scoring, summary) and the subject's line. The light and dark pictures of 1040-1047 are desktop only.
-- Screen numbers: 1040-1047 are used now. 1048-1054 and 1070-1075 were taken before, so 1055-1069 are the next free ones.
+- Screen numbers: 1040-1047 are used now. 1048-1054 and 1070-1075 were taken before; 1055-1069 were free at the end of this stage (checked in `screens/`).
 - The app's `RecallSet.docId` type is `string | null` now, and `attempts` may hold `HeldAnswer`s (`isHeld`).
 - An app exam is listed by the readers as any exam (`source: 'app'`), so `get_quiz_results { subject }` shows it as Kaaga's.
