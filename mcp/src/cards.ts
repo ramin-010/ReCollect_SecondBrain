@@ -405,7 +405,7 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
         keywords: ['add to doc', 'append', 'extend', 'add section', 'add explanation', 'add example', 'at the end', 'bottom of my doc', 'practice questions', 'mermaid', 'sequence diagram', 'add to my lesson'],
     },
     update_doc: {
-        use: '"rename my kafka doc", "file it under DSA", "take it off DSA, it shouldn’t be a topic there" (subject null).',
+        use: '"rename my kafka doc", "file it under DSA", "this note doesn’t belong in that course any more" (subject null).',
         not: 'its text (append_to_doc, replace_section); deleting it (trash_doc); a planned topic with no doc (remove_topic).',
         params: { subject: 'a subject name; null takes it off its subject’s path (the doc stays)' },
         returns: 'the doc’s new title or filing. Off a path: at once when its topic holds nothing a delete would lose (Undo puts the topic and its coming reviews back); with done reviews, notes or sessions, a card that waits for their tap.',
