@@ -743,8 +743,8 @@ export function registerManageTools(server: McpServer, ctx: ToolContext): void {
         {
             title: 'Quiz settings and Recall results',
             description:
-                "A topic's last Recall sessions: grades, the questions they missed with the grader's words, open weak spots. To quiz them on what they get wrong. topicId, or docId. First comes the quiz settings to follow (the subject's: how many questions, difficulty, kind, typed or multiple choice, pass mark); subject (its name or id) answers those settings alone.",
-            input: { topicId: zId('topic').optional(), docId: zDocId.optional(), subject: z.string().trim().min(1).max(100).optional().describe('A subject, by its id or name: its quiz settings.') },
+                "A topic's last tests and Recall sessions: grades, the questions they missed with the grader's words, open weak spots. To quiz them on what they get wrong. topicId, or docId. First comes the quiz settings to follow (the subject's: how many questions, difficulty, kind, typed or multiple choice, pass mark); subject (its name or id) answers those settings, each lesson's latest test and the last exams.",
+            input: { topicId: zId('topic').optional(), docId: zDocId.optional(), subject: z.string().trim().min(1).max(100).optional().describe('A subject, by its id or name: its quiz settings and its tests.') },
             annotations: READ_ONLY,
         },
         async ({ topicId, docId, subject }) => {
