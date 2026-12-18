@@ -146,8 +146,8 @@ final class Reminders {
         p.setAlarmsAcked("");
     }
 
-    /** After a reboot or an update: the saved alarms again, with no network. */
-    static void rearm(Context ctx) {
+    /** After a reboot or an update, and when the app opens: the saved alarms again, with no network (read under the same lock). */
+    static synchronized void rearm(Context ctx) {
         Prefs p = Prefs.of(ctx);
         if (!p.connected() || !p.remindersOn()) return;
         try {
