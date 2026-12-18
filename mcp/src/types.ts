@@ -112,6 +112,8 @@ export interface DocCreated {
     nextRevision: DayString | null;
     /** With topicId: the topic's status now. */
     topicStatus?: string;
+    /** A subject without topicId made it a new topic: its place on the path (an older server sends none). */
+    place?: { position: number; total: number };
     editId: string;
     /** One per canvas in the Markdown (absent when it had none). */
     canvases?: CanvasReport[];

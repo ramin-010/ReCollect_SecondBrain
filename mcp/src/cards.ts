@@ -390,9 +390,9 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
     },
     create_doc: {
         use: '"write a doc on caching", "make notes from this".',
-        not: 'adding to a doc they have (append_to_doc).',
+        not: 'adding to a doc they have (append_to_doc); a doc under a lesson ("add it under X") with a subject alone: that makes a new topic at the end of the path, so pass parentId (a page inside X’s doc) or topicId (X, a planned topic).',
         params: { guide: 'true alone answers the full Markdown and diagram guide and creates nothing', revise: 'schedules reviews; needs subject or topicId', parentId: 'a doc of theirs to put it inside, as a page (to any depth)' },
-        returns: 'the new doc’s id.',
+        returns: 'the new doc’s id; with a subject alone, its place at the end of that path.',
         example: { title: 'Kafka basics', markdown: '## Summary\n\nKafka is a distributed, append-only log.', subject: 'System Design' },
         keywords: ['new doc', 'write', 'new note', 'notes', 'lesson', 'create note', 'document', 'write up'],
     },

@@ -160,6 +160,33 @@ describe('create_doc', () => {
         const res = await h.call('create_doc', { title: 'Heaps', markdown: 'x', subject: 'dsa' });
         expect(h.requests[1]!.body).toEqual({ title: 'Heaps', markdown: 'x', subjectId: 'subjDsa1' });
         expect(res.text).toContain('schedule_revision starts it');
+        // An older server sends no place: no line about the path.
+        expect(res.text).not.toContain('topic ');
+    });
+
+    it('a subject alone: says it is a new topic at the end of the path, and how to put it under a lesson (12-18, bug 13)', async () => {
+        h = await connect({ 'GET /api/subjects': ok(subjects()), 'POST /api/agent/docs': created({ title: 'Heaps', subject: { id: 'subjDsa1', name: 'DSA' }, topicId: 'tNew', place: { position: 22, total: 22 } }) });
+        const res = await h.call('create_doc', { title: 'Heaps', markdown: 'x', subject: 'dsa' });
+        expect(h.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/subjects', 'POST /api/agent/docs']);
+        expect(res.text.split('\n')[0]).toBe(
+            'Created doc "Heaps" in DSA · id docNew1. It is topic 22 of 22, at the end of the DSA path; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic), and move_doc moves it now.'
+        );
+        expect(lastLine(res.text)).toBe(UNDO_OF('edit1'));
+
+        // A page inside a doc that is also filed under the subject: only where it sits on the path.
+        h = await connect({ 'GET /api/subjects': ok(subjects()), 'POST /api/agent/docs': created({ title: 'Heaps', subject: { id: 'subjDsa1', name: 'DSA' }, topicId: 'tNew', place: { position: 5, total: 5 }, parent: { id: 'docTrees', title: 'Trees' } }) });
+        const page = await h.call('create_doc', { title: 'Heaps', markdown: 'x', subject: 'dsa', parentId: 'docTrees' });
+        expect(page.text.split('\n')[0]).toMatch(/where it belongs\. It is also topic 5 of 5, at the end of the DSA path\.$/);
+    });
+
+    it('the code door says a subject alone makes a new topic at the end of its path; the web keeps its words', async () => {
+        h = await connect({});
+        const code = (await h.client.listTools()).tools.find((t) => t.name === 'create_doc')!.description!;
+        expect(code).toContain('A subject alone makes it a new topic at the end of that subject’s path; to put it under a lesson pass parentId (a page inside its doc) or topicId (a planned topic).');
+        await h.close();
+        h = await connect({}, { set: 'web' });
+        const web = (await h.client.listTools()).tools.find((t) => t.name === 'create_doc')!.description!;
+        expect(web).not.toContain('new topic');
     });
 
     it('revise without a subject fails before any call', async () => {

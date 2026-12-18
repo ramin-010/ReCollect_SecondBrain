@@ -209,6 +209,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                 ? WEB_DOC_WORDS.create_doc
                 : "Create a new doc from Markdown. Optionally file it under a subject (by name) and schedule spaced revision " +
                   '(revise: true → reviews on their usual days; needs a subject). ' +
+                  'A subject alone makes it a new topic at the end of that subject’s path; to put it under a lesson pass parentId (a page inside its doc) or topicId (a planned topic). ' +
                   'A good learning doc: a 2–3 line summary, sections under ## headings, a worked example or code, a diagram where structure helps, ' +
                   'pitfalls in a > [!WARNING] callout, and 3–5 self-test questions as <details> toggles at the end. ' +
                   'search_docs first: extending an existing doc (append_to_doc) beats a duplicate. ' +
@@ -256,6 +257,14 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             // DOC_FOLDERS_PLAN §5.1: a parentId that names a folder makes a doc in it (the server says which it was).
             if (doc.folder) lines.push(`Created doc ${quote(doc.title, 100)} in folder ${quote(doc.folder.name, 80)}${where}${onPath} · id ${doc.id}.`);
             else lines.push(parentId ? `Created page ${quote(doc.title, 100)} inside ${parentName}${where}${onPath} · id ${doc.id}. It is listed under that doc's pages; to point to it from that doc's text, write the line [${doc.title}](/docs/${doc.id}) where it belongs.` : `Created doc ${quote(doc.title, 100)}${where}${onPath} · id ${doc.id}.`);
+            // 12-18 (bug 13): a subject alone makes it a new topic at the end of that subject's path, which a chat asked to
+            // add it "under X" did not see. The answer says so, and the way under a lesson (the web's list has no room for it).
+            if (doc.place && doc.subject) {
+                const at = `topic ${doc.place.position} of ${doc.place.total}, ${doc.place.position === doc.place.total ? 'at the end of' : 'on'} the ${doc.subject.name} path`;
+                lines[lines.length - 1] += parentId && !doc.folder
+                    ? ` It is also ${at}.`
+                    : ` It is ${at}; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic), and move_doc moves it now.`;
+            }
             if (doc.nextRevision) lines.push(`Revision scheduled: first review ${doc.nextRevision}.`);
             else if (doc.subject) lines.push('Not scheduled for revision (schedule_revision starts it).');
             lines.push(...canvasLines(doc.canvases));
