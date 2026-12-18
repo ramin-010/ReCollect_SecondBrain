@@ -187,6 +187,9 @@ public final class Shell extends Activity {
             Schedule.ensure(app);
             Reminders.rearm(app);
         });
+        // The saved alarms may be hours old after such a stop: the day is read now when its last good read is over 5
+        // minutes old (as when the screen comes on; at most every 5 minutes), and the page hears it when done.
+        ScreenOn.check(app, null);
     }
 
     @Override
