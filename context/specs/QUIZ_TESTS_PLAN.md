@@ -1,6 +1,6 @@
 # Quiz settings per subject, tests on a doc, exams on a subject
 
-_Plan written 2026-12-18 (Fable) from Ramin's two tasks of 12-03 and his answer of 12-18. Status: **planned, not built.** Opus builds it; nothing here is built on Fable. One additive migration. Build after [DOC_FOLDERS_PLAN](DOC_FOLDERS_PLAN.md)._
+_Plan written 2026-12-18 (Fable) from Ramin's two tasks of 12-03 and his answer of 12-18. Status: **built and committed on 12-18, stages 1-7 (§11); not deployed: his deploy needs the migration `20261218130000_quiz_tests`. The real-model check (§9) still waits for his yes.** Opus built it; nothing here was built on Fable. One additive migration. Built after [DOC_FOLDERS_PLAN](DOC_FOLDERS_PLAN.md)._
 
 ## 0. What he asked, in his words
 
@@ -623,3 +623,51 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - Screen numbers: 1040-1047 are used now. 1048-1054 and 1070-1075 were taken before; 1055-1069 were free at the end of this stage (checked in `screens/`).
 - The app's `RecallSet.docId` type is `string | null` now, and `attempts` may hold `HeldAnswer`s (`isHeld`).
 - An app exam is listed by the readers as any exam (`source: 'app'`), so `get_quiz_results { subject }` shows it as Kaaga's.
+
+### Stage 7: wrap-up (12-18 morning, Opus)
+
+**Commits** (not pushed): recollect `87f8f82` (the exam step's rows on a phone) and `296a149` (the walk's `PART=7`); this section in the root repo. No backend or mcp change.
+
+**The suites**, run after tonight's last backend commit (`32a5ecc`) and last mcp commit (root `0170ca6`); no real AI call:
+- Backend typecheck 0 (both halves).
+- Backend unit: 1376/1376 (104 files).
+- Backend integration, the whole project on its own database (`recollect_test_final`, created and migrated on first use): **1057/1062** (132 files, 624 s). The five reds:
+  - **Known** (STATE §2): `week.test.ts`'s Sunday review and `buddy-decide.test.ts`'s J11.
+  - **Three new, all clocks.** None is tonight's work: no commit since 12-18 00:00 touches these tests or the code under them. Each still fails alone (the three files: 23/26).
+    1. `buddy-capture.test.ts`, "done when: a task and a private worry from one message…". The drain is pinned to 11-16, and the counts it writes land on that day. `/api/buddy/usage` shows only the last 30 days from the real today (`buddyUsage` in `spend.ts`), so since 12-16 `kept`, `notes` and `items` read 0. `seen`, written today, still reads 3.
+    2. `buddy-day-active.test.ts`, "LeetCode: a username is checked, then the last 30 days come in…". The two problems it expects were solved on 11-14 and 11-16, and `PUT /api/leetcode` imports 30 days back from the real clock (`FIRST_IMPORT_DAYS` in `leetcode.service.ts`). It has imported 1 of 2 since the evening of 12-14, and 0 since that of 12-16.
+    3. `session-spans.test.ts`, "a checkpoint made the row first…". The hook's span is 10:00-10:25 IST *today*. Run before then, the start lies in the future, which `sessions.service.ts` does not believe ("the last day, not the future"), so the row keeps the run's own time. It ran at 07:54 and 07:57; after 10:25 IST it passes.
+    - Each fix belongs in its test (a day taken from the real one, as `work-picture.test.ts` got tonight in `aa76871`), not in the code. Not this plan's, so left for the orchestrator.
+- mcp: typecheck 0; `npm.cmd test` 389/389 (34 files, 28 s).
+- **List sizes**, measured from the built `dist` with `scripts/catalogue-report.mjs`: code 40,336 of 42,000 (46 tools), web 23,998 of 24,000 (35 tools). Code was 40,051 after stage 3; bugs 13 and 14 raised it (their commits say so). No quiz stage after 3 changed a listed tool, since `record_test` is unlisted.
+- App: `tsc` 0; eslint clean on the 15 files the quiz stages changed, run after this stage's two commits.
+
+**Screens** (QA, the walk's own route mocks: no AI, nothing written). `PART=7 node tests/shots/quiz-tests.mjs`: 37/37 checks after the fix. The server is read before and after: the same exams and tests, none in progress, DSA's quiz settings as they were.
+- Dark at 1536×730 (1.25):
+  - 1055 `subject-exam-line-dark`
+  - 1056 `exam-question-held-dark`
+  - 1057 `exam-scoring-dark`
+- 390×844 (2×), light and dark:
+  - 1058-1059 `subject-line-light-390`, `-dark-390`
+  - 1060-1061 `quiz-settings-light-390`, `-dark-390` (opened and cancelled; a write to `/api/subjects` would be aborted and counted)
+  - 1062 `test-question-typed-light-390`
+  - 1063 `test-choice-checked-dark-390`
+  - 1064 `test-passed-light-390` (with "Also mark today's review done")
+  - 1065-1066 `exam-step-light-390`, `-dark-390`
+  - 1067 `exam-question-light-390`
+  - 1068-1069 `exam-summary-light-390`, `-dark-390`
+- Each 390 picture checks that the page, and the dialog or sheet, is no wider than the screen. All fit. Next's dev badge is hidden in them (at 390 it covered the dialog's Done); it is not in production.
+- Taken in dark before this stage: the dialog (1008-1009), Test results (1024-1026), the test's question, result and choices (1034-1035, 1038-1039), the exam's step and result (1046-1047).
+
+**Fixed: the exam step on a phone** (recollect `87f8f82`). Below 520 px, Test results' rows turn into a column, the title over its state. The step's rows reuse them, with `align-items: center` for the tick. So at 390 each lesson's tick and title stood centred mid-screen, with "Done" centred under it. The step's rows now keep one line there, as on a laptop: the tick and the title at the left, the state's one word at the right. Test results' rows are unchanged. The fix is inside the 520 px rule, so the desktop pictures (1041, 1046) and stage 6's walk are unaffected.
+
+**Looked at and left** (not broken; his call):
+- The step's Cancel and Start sit at the footer's left (the footer's default). The Quiz settings dialog it opens, the folder dialog and the schedule dialog put theirs at the right. Moving them is one wrapper (`flex w-full justify-end gap-2`, as in `FolderDialog.tsx`).
+- On the subject's page the links sit 10 px left of the summary above them (`.path-summary`'s padding against the links' −6 px margin). It was so before stage 1, with Notes alone.
+- At 390 the subject's line wraps after "1 of 11 lessons passed", so "Take the exam" starts a second line.
+- At 390 a checked choice's mark ("Right answer", "Your answer") keeps the row's right part, so a long option wraps to four lines (1063).
+
+**Still his:**
+- The deploy, with the migration `20261218130000_quiz_tests` (it sorts after `20261218120000_doc_folders`). The mcp side (`record_test`, `update_subject`'s quiz, `get_quiz_results` by subject) reaches friends' PCs with his next kaaga-setup publish.
+- The real-model check (§9), about $0.50-0.80 of the test budget.
+- §10's decisions, stage 3's "test me on X", and stage 4's "Take a test" on the collapsed line.
