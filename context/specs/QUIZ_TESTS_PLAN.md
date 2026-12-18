@@ -455,3 +455,50 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - `answerRecall` reads the weak spots' topic only through a revision: a test needs its own (the doc's lesson, as `recordAgentTest` does).
 - An agent's recorded questions (kind `recall`, empty keys) count as earlier questions for the lesson, so an app test won't repeat them.
 - find's held set has one first place to spare: 70 of 86.
+
+### Stage 4: a test in the app (12-18 night, Opus)
+
+**Commits:**
+- backend `c489963`: `POST /api/tests` and `DELETE /api/tests/:id`, `startTest`, `finishTest`, the answer route's test rules, `canTest`, the tests.
+- recollect `0a74789`: the Test row's "Take a test", the sheet's test mode, the walk.
+
+**Tests**, all run after the last change, no AI call:
+- Backend integration (`recollect_test_quiz`): `tests.test.ts` (new) 8/8; with `recall.test.ts` and `agent-tests.test.ts` 47/47.
+- Backend unit: `tests/unit/recall` 115/115 (`prompts` gains the test's task, line by line). Typecheck 0 (both halves).
+- App: `tsc` 0, eslint clean on the changed files and the walk.
+- `tests/shots/quiz-tests.mjs` 19/19 checks on dev (QA, DSA's "Sliding window"). Every `/api/tests`, `/api/recall` and the review's complete is a route mock from fixtures; any other write there is aborted and counted. The server's tests are read before and after: nothing made.
+
+**Screens** (QA, 1536×730 at 1.25):
+- 1028 `doc-test-take-again-light` (the expanded row with "Take it again")
+- 1029 `test-question-typed-light`
+- 1030 `test-passed-light` (with "Also mark today's review done")
+- 1031 `test-review-marked-light`
+- 1032 `test-not-passed-light`
+- 1033 `test-no-ai-light` (Copy test prompt, its toast)
+- 1034 `test-question-typed-dark`
+- 1035 `test-passed-dark`
+
+**The button on the real server:** QA's DSA lessons are one-line docs, so `canTest` is false on all eleven and their row offers no test; the screens' "Take it again" comes from the mock. QA docs with real notes do offer it (`canTest` true, read on dev): "DNS lookups", "CAP Theorem (reading demo)", "Sliding window (demo)", "How the web works (demo)". **No real sitting ran** (§9): the questions and the grades of a real test wait for his yes.
+
+**Where the build differs from the plan:**
+1. **The test's request:** `testQuestionOptions` always sends the count and a difficulty (auto = medium), the kind when not mixed, and `sitting: 'test'`, which gives the task its own first line ("This is a test of these notes, not a scheduled review: …") in place of "This is review 1 of 4". The earlier-questions header says "reviews and tests". The system prompt and every review request are unchanged (stage 1's pinned literals pass).
+2. **Earlier questions:** a new `earlierQuestionsOfDoc` (by `userId` and `docId`, plus the lesson's sets when the doc is one). The review's `earlierQuestions` would, for a doc with no topic, have matched every user's topic reviews.
+3. **`fresh`** deletes the old unfinished test in the store transaction after the model call, not first, so a failed or capped Start over keeps the test in progress.
+4. **The pass mark** is the one kept on the set at the start; a mark changed during the test is not used.
+5. **Grading:** a test's typed answers are graded against `docMaterial` (the doc and its covered pages, pulled out of `materialOf`). Weak spots go on `lessonOf(doc)`'s topic, so a page's go on the lesson above it.
+6. **"Knew it"** is refused before any other check (400 `NO_SELF_MARK`), also for an exam.
+7. **The set JSON** gains `kind`, `feedback`, `passMark` and `subject`. `answers` waits for stage 5.
+8. **The review offer** shows only when the test passed and a review is due (Q9). The outcome's `review` is set whenever one is due, as the server's readers do.
+9. **DELETE `/api/tests/:id`** is built and tested; the sheet never calls it. Leaving keeps the test (§7.2 over §5.2's "or Leave"), and Start over is `POST { fresh: true }`.
+10. **"Start over"** shows beside Close only on a resumed test that already has answers.
+11. **`canTest`** on `GET /api/tests` is the enough-text rule, read without opening Yjs: his own doc, not in the trash, whose search words are 150 characters or more, not written yet, or with pages inside it. The start's 422 has the last word.
+12. **"Continue the test"** is the row's word while an unfinished app test exists ("Take a test" there would resume without saying so).
+13. **The collapsed line:** "Take a test" shows in the doc's collapsed summary line on every long doc of his that has no test yet, as "Start revising" does on the Revision row. No screen shows that state: **his call** whether it belongs only in the expanded properties.
+14. **The readers:** an app test's unanswered question is listed in `missed` as weak with "Not answered.", as the score counts it.
+15. **Two calm lines** say what the study chat can do; a failed start offers Copy test prompt beside Try again; too little text and a finished test offer only Close.
+
+**What stage 5 should know:**
+- `answerRecall` is where `choice` goes. It now reads `set.kind`: "Knew it" is refused for a test or an exam, `materialForSet` reads the doc for a test, and `weakSpotTopicOf` chooses the lesson.
+- `serializeRecallSet(set, title, subject)` is where `options` (never `correct`) and the set's `answers` go. `testQuestionOptions` and `reviewQuestionOptions` are where `answers: 'choice'` joins the request; `sameReviewQuiz` gains `answers` (stage 1's note).
+- The sheet's question block is in `RecallSheet.tsx`. The option rows replace the textarea when a question has `options`. The test summary (`TestSummary`) and the review summary already read `counts`, so a chosen option graded strong or weak needs no change there.
+- `quiz-tests.mjs`'s fixtures and route mocks take a multiple-choice question as they stand. Its picture numbers are 1028-1035, so the next free one is 1036.
