@@ -132,6 +132,8 @@ public final class Shell extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "RcShell");
         Updates.listener = updateSteps;
+        // 12-18: a refresh in the background (the 15-minute job, a screen-on) tells the page too; it waited for the next visit.
+        Refresher.listener = updateSteps;
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         offline = offlineView();
         root.addView(offline, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -197,6 +199,7 @@ public final class Shell extends Activity {
     @Override
     protected void onDestroy() {
         if (Updates.listener == updateSteps) Updates.listener = null;
+        if (Refresher.listener == updateSteps) Refresher.listener = null;
         work.shutdown();
         if (web != null) web.destroy();
         super.onDestroy();

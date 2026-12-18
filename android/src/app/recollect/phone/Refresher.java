@@ -57,8 +57,18 @@ final class Refresher {
         }
     }
 
+    /** 12-18: told after every refresh (the job's, a screen-on's), so the app's open pages show the new day and pictures. */
+    static volatile Runnable listener;
+
     /** `force`: Refresh now and his own changes (they set the picture even in quiet hours, and fetch it again). */
     static synchronized Outcome run(Context ctx, boolean force) {
+        Outcome out = runOnce(ctx, force);
+        Runnable l = listener;
+        if (l != null) l.run();
+        return out;
+    }
+
+    private static Outcome runOnce(Context ctx, boolean force) {
         Prefs p = Prefs.of(ctx);
         String server = p.server();
         String token = p.token();
