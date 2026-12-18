@@ -559,3 +559,65 @@ The order puts **his own chat running a test** (his words: "agent scores answers
   - The finish's `answers[].correct` comes from the stored question.
 - **The sheet:** `Options` takes `answered` and draws the marks. In an exam a choice moves on at once, with no marks, so `answered` stays false there or the rows aren't shown again.
 - **Fixtures and pictures:** the fake has `sampleChoiceQuestions(n)` (the right option first; the server shuffles). `quiz-tests.mjs` takes `PART=`. Screens 1040-1047 are free (1048-1054 and 1070-1075 are taken).
+
+### Stage 6: an exam in the app (12-18 night, Opus)
+
+**Commits:**
+- backend `32a5ecc`: `POST /api/tests { subjectId, topicIds?, fresh? }`, `startExam` and `finishExam`, `lessonsBlock`, `shareOut`, the exam's task and request, the schema's `lesson`, held answers, the first answer standing in a test or an exam, `liveExam` on the summary, the tests.
+- recollect `a154e72`: "Take the exam" on the subject's line, the exam step, the sheet's exam mode, the walk's `PART=6`.
+
+**Tests**, all run after the last change, no AI call:
+- Backend unit: `tests/unit/recall` 130/130. `shareOut` at its edges and never over the max; `lessonsBlock`'s labels, order and escaping; the exam's task line by line with its caps (20 earlier questions, 8 weak spots) and multiple choice; the request's cache breakpoints. The schema without `options`, `correct` and `lesson` still has its hash from before stage 5, and a default review's task is still stage 1's pinned literal.
+- Backend integration (`recollect_test_quiz`): `exams.test.ts` (new) 9/9. With `tests.test.ts` and `recall.test.ts`: 51/51. `agent-tests` and `coach`: 20/20. Typecheck 0 (both halves).
+- App: `tsc` 0, eslint clean on the changed files.
+- `PART=6 node tests/shots/quiz-tests.mjs` 22/22 checks on dev (QA, DSA). The summary and every `/api/tests` and `/api/recall` call are route mocks; a typed answer is held after a pause and q4 fails once. The server's exams were read before and after: nothing made.
+- Stage 4's typed walk, rerun after the sheet's change: 19/19. Stage 5's choice walk: no failing check. Both sent their pictures to the scratchpad, so 1028-1039 are untouched.
+
+**Screens** (QA, 1536×730 at 1.25):
+- 1040 `subject-exam-line-light` (the line with "Take the exam")
+- 1041 `exam-step-light`
+- 1042 `exam-question-held-light` (question 2, right after a typed answer was sent)
+- 1043 `exam-scoring-light` ("Scoring your answers…", "1 still to score")
+- 1044 `exam-scoring-retry-light` (one answer not scored: Try again, Finish without it)
+- 1045 `exam-summary-light`
+- 1046 `exam-step-dark`
+- 1047 `exam-summary-dark`
+
+**Where the build differs from the plan:**
+1. **Lesson ids:** the notes block labels the lessons `<doc id="L1">`, `L2`, … in path order. The parser takes `lessonIds` (the lessons' doc ids, in block order) and stores a question's label, or a lesson's own id, as its `docId`. Any other label gives the question no lesson.
+2. **The `lesson` field:** the schema's description explains it ("the id of the doc the question is from when the notes are several docs, else an empty string"), and so does the exam's task. The system prompt is unchanged: stage 5's line already covers the plan's "one paragraph for the new fields", and every review request stays as it was.
+3. **The exam's task:** the plan's words, plus "each in its own <doc> with an id" and "set each question's lesson to the id of the doc it is from". The weak spots are taken from the lessons in turn (one from each, round and round, up to 8), and each line carries its lesson's label. Earlier questions come from the subject's last two exams of any scorer.
+4. **The lessons:** `topicIds` ids that are not the subject's topics with a doc are ignored, not a 400. Lessons in the trash, or ones he can no longer open, are skipped. A cut lesson is cut at a line's end when one is near.
+5. **`lessons` and `leftOut`** come only with the start that wrote the exam (there is no column for them). A resumed exam's `lessons` are its questions' lessons with `cut: false`, and its `leftOut` is empty.
+6. **Held answers:** an exam's answer is `{ questionId, held: true }`. A resumed exam's attempts are held too, so no grade, words, quote, right option or choice leaves before the finish (not only `correct`).
+7. **The finish's `answers`** carry `docId`, `answered`, `answer` (his text, or the option's text) and `choice` beside the plan's fields. An unanswered question reads "Not answered." with its source quote. Lessons come in path order; a question with no lesson counts in the percent but in no lesson's row. `review` is null.
+8. **Weak spots:** a question with no lesson opens none. Stage 3's recorded exam puts those on the subject; the app's exam doesn't.
+9. **The first answer stands** (the brief's fix of stage 5's hole), in a test and an exam: 409 `ALREADY_ANSWERED`, checked before any model call and again under the set's row lock, where the attempt is created rather than upserted. A review still replaces its attempt. A failed grading stores nothing, so it can be tried again.
+10. **`liveExam`** on `GET /api/tests/summary`: the line reads "Continue the exam", and the step offers "Continue the exam" and "Start a new one" (fresh, on the ticked lessons). Resuming ignores the ticks.
+11. **The step:**
+    - A lead line, then the settings line above the lessons, so a long path never pushes it out of sight.
+    - Each lesson has its status. Clicking the row or the tick toggles it.
+    - "Tick at least two lessons." shows below the list.
+    - "Quiz settings" closes the step, opens the dialog, then brings the step back with the summary read again.
+12. **The sheet:**
+    - The title is "Writing your exam", then "Question N of M", "All N answered" while scoring, and "Your result" at the end. The subject stays on the line above.
+    - The first question notes the lessons left out or asked from their start.
+    - "Finish without it" or "Finish without them", by count.
+    - A 409 `ALREADY_ANSWERED` on a retry counts as held.
+    - A cap or a failure mid-exam is a failed answer, never the whole-sheet fallback.
+    - Done at the summary's end is not focused, so the result opens at its top.
+    - "Copy exam prompt" replaces "Copy test prompt" for an exam.
+    - 422 `NOT_ENOUGH_LESSONS` has its own calm line.
+13. **One process slip:** the unit test block for the exam was first appended to `prompts.test.ts` with a bash heredoc, against the rule. The bytes were checked (the escaped `<\/doc>` came through), and every later change went through Edit.
+
+**Known, not built (his call):**
+- **No real sitting ran (§9).** Whether Opus 5.5 spreads the questions and labels them well, and what an exam costs, is seen only in the real-model check that waits for his yes.
+- **A long lesson is asked from its start:** its share is cut from the start of its notes (§9's item, unchanged). The sheet's first question says which lessons were cut.
+- **Not tried in a browser:** 390 px, and the step's "Continue the exam" (mocked `liveExam` null in the walk; the server's `liveExam` is covered by `exams.test.ts`).
+
+**What stage 7 should know:**
+- The full suites are still to run: the backend's recall, tests, agent and learning suites, the full integration suite once, mcp `npm.cmd test`, and the app's `tsc` and eslint.
+- The 390-wide and dark screens still to take: the step, the exam sheet (question, scoring, summary) and the subject's line. The light and dark pictures of 1040-1047 are desktop only.
+- Screen numbers: 1040-1047 are used now. 1048-1054 and 1070-1075 were taken before, so 1055-1069 are the next free ones.
+- The app's `RecallSet.docId` type is `string | null` now, and `attempts` may hold `HeldAnswer`s (`isHeld`).
+- An app exam is listed by the readers as any exam (`source: 'app'`), so `get_quiz_results { subject }` shows it as Kaaga's.
