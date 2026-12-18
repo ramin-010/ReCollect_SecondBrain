@@ -46,12 +46,25 @@ final class Refresher {
             Reminders.cancelAll(ctx);
             return;
         }
-        java.util.List<String> held = Reminders.schedule(ctx, Reminders.parse(data.optJSONArray("alarms")));
-        String key = android.text.TextUtils.join(",", held);
-        if (held.isEmpty() || key.equals(p.alarmsAcked())) return;
+        java.util.List<Reminders.Alarm> alarms = Reminders.parse(data.optJSONArray("alarms"));
+        java.util.List<String> held = Reminders.schedule(ctx, alarms);
+        // 12-18: each id with its time, and a phone holding none forgets what it told: the server forgets that the phone
+        // holds a reminder it moved sooner or set again (Undo), under the same id, and must hear it again (else it emailed it
+        // as well, or with emails off marked it failed).
+        StringBuilder key = new StringBuilder();
+        for (String id : held) {
+            for (Reminders.Alarm a : alarms) {
+                if (a.id.equals(id)) {
+                    key.append(id).append('@').append(a.at).append(',');
+                    break;
+                }
+            }
+        }
+        if (held.isEmpty()) p.setAlarmsAcked("");
+        if (held.isEmpty() || key.toString().equals(p.alarmsAcked())) return;
         try {
             api.remindersScheduled(held);
-            p.setAlarmsAcked(key);
+            p.setAlarmsAcked(key.toString());
         } catch (Api.Failure ignored) {
             // told at the next refresh; meanwhile the server may still email one of them
         }
