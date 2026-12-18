@@ -149,7 +149,8 @@ public final class Pictures extends BroadcastReceiver {
             untils[1] = a.insightUntil;
             for (int i = 0; i < a.asks.size(); i++) untils[i + 2] = a.asks.get(i).until;
         }
-        long next = ShowRule.nextSwitch(Calendar.getInstance(), untils, p.quiet(), p.quietFrom(), p.quietTo());
+        // 12-18: an app that is not connected has no picture to switch (it woke at 23:00 and 07:00 for nothing: his phone, 11-18).
+        long next = p.connected() ? ShowRule.nextSwitch(Calendar.getInstance(), untils, p.quiet(), p.quietFrom(), p.quietTo()) : 0;
         if (next == 0) {
             am.cancel(pi);
             return;
