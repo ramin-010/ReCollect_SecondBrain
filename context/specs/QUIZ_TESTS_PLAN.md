@@ -502,3 +502,60 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - `serializeRecallSet(set, title, subject)` is where `options` (never `correct`) and the set's `answers` go. `testQuestionOptions` and `reviewQuestionOptions` are where `answers: 'choice'` joins the request; `sameReviewQuiz` gains `answers` (stage 1's note).
 - The sheet's question block is in `RecallSheet.tsx`. The option rows replace the textarea when a question has `options`. The test summary (`TestSummary`) and the review summary already read `counts`, so a chosen option graded strong or weak needs no change there.
 - `quiz-tests.mjs`'s fixtures and route mocks take a multiple-choice question as they stand. Its picture numbers are 1028-1035, so the next free one is 1036.
+
+### Stage 5: multiple choice (12-18 night, Opus)
+
+**Commits:**
+- backend `1e0ef74`: the schema's two fields, the prompt line and the task line, the parser and its shuffle, `choice` answers, the set and answer JSON, the batch's poller, the tests.
+- recollect `ac918e4`: the option rows in the sheet, the focus fix, the dialog's muted line gone, the walk's `PART=5`.
+
+**Tests**, all run after the last change, no AI call:
+- Backend unit: `tests/unit/recall` 124/124. The parser is tested with a seeded shuffle: four options kept and shuffled with `correct` following, and every position reached over 40 seeds. Three or five options, alike or empty ones, and a bad index all give a typed question. Options are dropped when the request asked for none. The choice line is checked in a review and in a test.
+- **"Unchanged apart from the planned line":** without its one new line, the system prompt's sha256 is the one taken from the code before the change (3,849 characters). The schema without its two new fields matches its old hash too. A default review quiz's task is the pinned literal, byte for byte.
+- Backend integration (`recollect_test_quiz`): `tests.test.ts` 11/11 and `recall.test.ts` 31/31, 42/42 in one run. A right and a wrong choice make no model call (`fake.calls` unchanged, no `recall_grade` row) and grade strong and weak. `correct` is absent from the start JSON and present in the answer JSON. Also covered: 0 as a choice, the nightly batch both ways, and a typed review set rewritten as multiple choice.
+- The neighbours `agent-tests`, `buddy-recall`, `coach` 22/22. Typecheck 0 (both halves).
+- App: `tsc` 0, eslint clean on the changed files.
+- `PART=5 node tests/shots/quiz-tests.mjs` 21/21 checks on dev (QA, DSA's "Sliding window", every test and recall route mocked, nothing made).
+- Stage 4's typed walk, rerun after the sheet's change: 19/19. Its pictures went to the scratchpad through `OUT=`, so 1028-1035 are untouched.
+
+**Screens** (QA, 1536×730 at 1.25):
+- 1036 `test-choice-picked-light`
+- 1037 `test-choice-checked-light` (a wrong pick: "Right answer" and "Your answer")
+- 1038 `test-choice-picked-dark`
+- 1039 `test-choice-checked-dark`
+
+**Where the build differs from the plan:**
+1. **Options are kept only when the request asked for them** (the subject's answers setting; the batch's poller reads the pending row's snapshot). The plan kept any question with four good options. This way a typed quiz stays typed by code, even when the model sends options anyway.
+2. **The parser's signature** is `parseQuestionsOutput(text, max, { choice, random })`, an object in place of the plan's positional `lessonIds?`. `random` seeds the shuffle in tests. Stage 6 adds `lessonIds` to the object.
+3. **The system prompt's line** is one item under "For each question, also write": "options and correct: when the request asks for multiple choice, the four options it describes and the correct one's position in them (0 to 3); otherwise an empty list and -1. Write answerKey and sourceQuote either way." The last sentence matters because the parser drops a question without an answer key. Options are clipped at 200 characters, and "alike" ignores case and spaces.
+4. **A wrong choice's feedback** reads `You chose "X"; the answer is "Y".` (the plan named none). The tests' history and `get_quiz_results`' missed lines show it. The sheet hides it, since the rows already say it.
+5. **The answer JSON** carries `correct` and also `choice` (null for "Didn't know"). An answered choice question's attempt in a resumed set carries both too, so a resumed test can mark it. A question never carries `correct`.
+6. **The set's `answers`** comes from its questions ("choice" when any has options), not from the snapshot. A set asked for multiple choice whose options all fell back reads "typed".
+7. **The server is lenient where the plan said nothing:**
+   - A typed answer to a choice question is still graded by the AI, for an app that knows no options (Q12).
+   - "Knew it" on a choice question in a review is still accepted by the server; the sheet doesn't offer it.
+   - A choice for a typed question is 400 `NOT_MULTIPLE_CHOICE`.
+   - The body takes exactly one of answer, self-mark and choice.
+8. **The sheet:**
+   - Each row has its key 1-4 in a small kbd square, and the native radio sits inside the row.
+   - The picked row is on the selected fill with its key dark.
+   - After checking: the right row is on the good tint with "Right answer" and a check ("Your answer" when he picked it). A wrong pick says "Your answer" with the slash. The rest step back to ink 2 and lock.
+   - The first row has the focus when a question opens.
+   - Enter checks only from a row or the sheet itself, never on a button.
+9. **A fix that also served typed answers:** "Next question" reused the "Check answer" button's element, so its `autoFocus` never ran. After a check the focus fell to the dialog, and Chrome drew its default ring around the whole sheet. The two action rows now have their own keys.
+10. **The walk:** `PART=5` deletes and takes only 1036-1039, and `OUT=` sends the pictures elsewhere.
+11. Stage 1's muted line under Answers in the Quiz settings dialog is gone.
+
+**Known, not built (his call):**
+- **Re-answering replaces an attempt**, as before. Once `correct` comes back, a second POST with the right choice turns a weak answer strong. Typed answers have the same hole (the quote shows the answer), and the sheet never re-answers. The smallest guard: the first answer to a choice question stands.
+- **No real sitting ran (§9).** Whether Opus 5.5 writes four good options with the right `correct` is seen only in the real-model check that waits for his yes. The parser makes every outcome safe.
+
+**What stage 6 should know:**
+- **The exam's task** needs `answers: 'choice'` too: build its options the way `testQuestionOptions` does, and `CHOICE_LINE` follows.
+- **The parser:** pass `{ choice, lessonIds }` to `parseQuestionsOutput`.
+- **Held answers must not leak `correct`** (Q6):
+  - `answerRecall` returns `serializeRecallAttempt(…, question)`, which adds `correct` and `choice` for a choice question. An exam's `{ questionId, held: true }` must branch before that.
+  - `serializeRecallSet` adds them to an answered choice question's attempt. A resumed exam must pass no question there.
+  - The finish's `answers[].correct` comes from the stored question.
+- **The sheet:** `Options` takes `answered` and draws the marks. In an exam a choice moves on at once, with no marks, so `answered` stays false there or the rows aren't shown again.
+- **Fixtures and pictures:** the fake has `sampleChoiceQuestions(n)` (the right option first; the server shuffles). `quiz-tests.mjs` takes `PART=`. Screens 1040-1047 are free (1048-1054 and 1070-1075 are taken).
