@@ -672,3 +672,9 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - The deploy, with the migration `20261218130000_quiz_tests` (it sorts after `20261218120000_doc_folders`). The mcp side (`record_test`, `update_subject`'s quiz, `get_quiz_results` by subject) reaches friends' PCs with his next kaaga-setup publish.
 - The real-model check (§9), about $0.50-0.80 of the test budget.
 - §10's decisions, stage 3's "test me on X", and stage 4's "Take a test" on the collapsed line.
+
+### After stage 7 (12-18 morning)
+
+- Home's review Quiz me sheet walked with mocked routes (`PART=review` in `tests/shots/quiz-tests.mjs`): 25/25, "Knew it" offered in a review, focus on "Next question" after a check; one old word fixed ("1 of 3 answers strong"), app `8c631ea`; screens 1077-1080.
+- **The real-model check could not run:** with his yes (~$0.04, one review quiz on QA), the first call stopped at "The AI is paused: the Claude key was not accepted" (dev's `CLAUDE_API_KEY` refused; nothing spent). Run it once the key works, before the deploy: every question request now carries the changed instruction and the new answer-format fields.
+

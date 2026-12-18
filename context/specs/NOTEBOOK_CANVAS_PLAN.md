@@ -213,3 +213,12 @@ The later goal is recognisable, cleaner handwriting. A photographed page may lac
 1. Put the first pen in a drawing region between paragraphs, with selected-text annotations next. If drawing across sentences is essential on day one, prototype reflow-safe anchoring in stage 0 and revise the estimate.
 2. Start with a neat handwritten technical notebook on muted paper. Compare a more expressive sketchbook on the very same content before settling on typography.
 3. Keep compact auto-fit and fullscreen for large diagrams. The owner accepted tldraw branding. Keep custom handwriting uploads parked.
+
+### Committed and reviewed, 18 December (Claude Code)
+
+- Committed after quick checks: app `a5f73fa`, backend `c46bc87`, root `29bf022`.
+- A fresh reviewer read the work against this project's earlier fixes: the five 12-05 fixes are all present (one `getItems`, the "/" menu's scroll, `NewBody`'s memo, the `aria-live` fences, `announce`); the block wrappers lose nothing CSS or tests need and cost nothing per keystroke; the lab and its assets are development- and loopback-only; no key in any commit.
+- Fixed from the review: a drawing went blank after a copy, cut or drag (BlockNote renders the selection into a temporary div; `SketchLayer` now keeps every mounted slot), app `4f9f2c3`; Read mode could change the doc through Ask (Read sends `readOnly`; the server withholds the doc-writing tools), backend `0399249` `7ec8196` `f53cef8`, app `d6c88bd`; handwriting fonts drawn heavier than the default font (Shantell now loads as its variable font, about 300 KB of OFL files in `notebook-lab/fonts`; Patrick Hand's headings without a faked bold), app `9ff5874`: body text is a true 400, lighter than the 12-17 look (screens 1002 before, 1003 after). **His word 12-18: keep it.**
+- Left for him: boards and Mermaid diagrams keep the system font under a handwriting font (only drawings are re-lettered); in dark mode a board's annotated copy sits in a near-black box (screen 987, as on 12-17); drawing labels keep tldraw's own lettering weight.
+- `scripts/notebook-mcp-qa.ts` revoked its token with an undefined id: fixed (`c46bc87`), and 11 leftover local tokens revoked on the dev database.
+
