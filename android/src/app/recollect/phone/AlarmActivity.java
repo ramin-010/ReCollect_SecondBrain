@@ -27,9 +27,16 @@ import java.util.Date;
  * and Dismiss. The sound and vibration belong to AlarmService; this screen closes when it stops.
  */
 public final class AlarmActivity extends Activity {
+    /** The reminder's words on screen. */
+    private TextView words;
     private final BroadcastReceiver stopped = new BroadcastReceiver() {
         @Override
         public void onReceive(Context ctx, Intent intent) {
+            // 12-18: a newer alarm rings while this screen is open: its words (the older one is a notification now).
+            if (AlarmService.ACTION_RINGING.equals(intent.getAction()) && AlarmService.ringingId != null) {
+                if (words != null) words.setText(wordsOf(AlarmService.ringingText));
+                return;
+            }
             finish();
         }
     };
@@ -51,6 +58,7 @@ public final class AlarmActivity extends Activity {
         }
         setContentView(build());
         IntentFilter f = new IntentFilter(AlarmService.ACTION_STOPPED);
+        f.addAction(AlarmService.ACTION_RINGING);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(stopped, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(stopped, f);
     }
@@ -83,9 +91,9 @@ public final class AlarmActivity extends Activity {
         time.setPadding(0, dp(8), 0, dp(24));
         root.addView(time);
 
-        String words = AlarmService.ringingText;
         TextView text = new TextView(this);
-        text.setText(words == null || words.isEmpty() ? getString(R.string.reminder_plain) : words);
+        words = text;
+        text.setText(wordsOf(AlarmService.ringingText));
         text.setTextColor(ink);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         text.setGravity(Gravity.CENTER);
@@ -101,6 +109,10 @@ public final class AlarmActivity extends Activity {
         p.topMargin = dp(12);
         root.addView(dismiss, p);
         return root;
+    }
+
+    private String wordsOf(String text) {
+        return text == null || text.isEmpty() ? getString(R.string.reminder_plain) : text;
     }
 
     private Button button(String text, int fill, int textColor) {

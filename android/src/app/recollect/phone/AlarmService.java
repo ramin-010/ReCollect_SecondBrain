@@ -34,6 +34,8 @@ public final class AlarmService extends Service {
     static final String ACTION_DISMISS = "app.recollect.phone.ALARM_DISMISS";
     /** The activity listens for this to close itself. */
     static final String ACTION_STOPPED = "app.recollect.phone.ALARM_STOPPED";
+    /** 12-18: and for this to show a newer alarm's words (one rang while it was open). */
+    static final String ACTION_RINGING = "app.recollect.phone.ALARM_RINGING";
     static final long SNOOZE_MS = 10 * 60_000L;
     static final long RING_MS = 10 * 60_000L;
     private static final int NOTE_ID = 0x5a1a;
@@ -84,12 +86,17 @@ public final class AlarmService extends Service {
         }
         String text = intent.getStringExtra(Reminders.EXTRA_TEXT);
         try {
-            // A second alarm while one rings: the newer one takes the screen.
-            if (ringingId != null) silence();
+            // A second alarm while one rings: the newer one takes the screen, and the older one stays as its plain reminder
+            // notification (12-18: two reminders at one time lost the first, and the open screen kept its words).
+            if (ringingId != null) {
+                if (!ringingId.equals(id)) Reminders.ring(this, ringingId, ringingText);
+                silence();
+            }
             ringingId = id;
             ringingText = text;
             startForeground(NOTE_ID, notification(id, text));
             play();
+            sendBroadcast(new Intent(ACTION_RINGING).setPackage(getPackageName()));
             main.removeCallbacks(timeout);
             main.postDelayed(timeout, RING_MS);
         } catch (RuntimeException e) {
