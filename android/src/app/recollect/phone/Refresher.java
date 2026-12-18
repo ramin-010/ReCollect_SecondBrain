@@ -97,9 +97,20 @@ final class Refresher {
         try {
             // 0.7.0: a Later tapped on the widget that waits goes first, so the day read next already moved on from it.
             Laters.flush(ctx, api);
-            JSONObject data = api.widget(titles, p.inQuietHours(Calendar.getInstance()));
+            boolean quiet = p.inQuietHours(Calendar.getInstance());
+            JSONObject data = api.widget(titles, quiet);
             p.clearRefusals();
             long dayMs = System.currentTimeMillis() - started;
+            // 12-18: a read of its own in quiet hours (the hourly one, a screen-on) only sets the reminders' alarms. The
+            // server's quiet day has another shape (no end times, no questions, no plain key) and the pictures kept here
+            // were drawn from the day before quiet hours: saved, it could put a picture's old words back on the lock screen
+            // at night (a question that was the line reads as no words, so the words picture passes for the plain one) or
+            // show them at the end of quiet hours until the next read. The day and the pictures wait for the first read after.
+            if (quiet && !force) {
+                reminders(ctx, p, api, data);
+                android.util.Log.i(TAG, "refresh: quiet hours, alarms only, day " + dayMs + " ms");
+                return new Outcome(true, null, false);
+            }
             p.saveAmbient(data, now);
             DayWidget.updateAll(ctx);
             Ambient a = Ambient.parse(data);
