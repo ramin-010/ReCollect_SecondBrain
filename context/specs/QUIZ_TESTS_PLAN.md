@@ -397,6 +397,7 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - backend `eb565fd`: the percent and verdict, `POST /api/agent/tests` with its Undo, the three readers, the `kind: 'review'` filters, the subject deletion, the tests.
 - root `92cfc8b`: `record_test`, `get_quiz_results` by doc, topic and subject, `get_path`'s marks, the playbooks `test_lesson` and `subject_exam`, cards, README, `LIFECYCLE`, find queries, the kaaga-study skill's §3b.
 - recollect `53897e0`: the doc's Test row and its history, the subject's line, Test results, the path rows' percents, the walk.
+- Follow-ups after review: recollect `eeb81a4` (the subject's line reads the summary again after a status change or a move on the path) and root `166cfd5` (`get_quiz_results`' description and its `subject` input say it answers tests and exams too; no find answer changed, sizes unchanged).
 
 **Tests**, all run after the last change, no AI call:
 - Backend unit: `outcome` (the percent and verdict at the edges: no questions, all partial, the mark exactly met, halves rounded in whole numbers), the rest of `tests/unit/recall`, `agentWrites` 118/118. Typecheck 0 (both halves).
@@ -405,6 +406,9 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 - find_tools on the web door: held first 81.4% (70 of 86), top 3 96.5%; whole first 86.5%, top 3 97.4% of 267; the playbook queries no miss (30). Every query's answer was taken before any change and compared after: no tool query's first answer changed, and no playbook query's playbook.
 - List sizes: code 40,051 of 42,000 and web 23,998 of 24,000 (unchanged: `record_test` is unlisted), `find_tools {}` 5,778 of 6,000.
 - App: `tsc` 0, eslint clean on the changed files; `tests/shots/test-results.mjs` 14/14 checks on dev (QA, no AI, makes nothing).
+- The other suites that read the path's GET: `ahead`, `brief`, `doc-topics`, `sessions`, `stand-take`, `week` 32/33; the one red is `week.test.ts`'s Sunday review, the known red in STATE §2 (the same assertion before this stage).
+- Home › From your agent on QA (looked at, not clicked): the kept test's row reads its summary, "Claude Code · … ago", Keep and Undo, with no Open (the edit has no doc).
+- Not tried in a browser: the Test row on a page inside a lesson (built and covered by the server tests only), and 390 px.
 
 **Live check on dev** through the MCP catalogue (a temporary script with its own `read` + `learning:write` token, agent name "Claude Code"; deleted after), QA account, DSA › "Sliding window": `get_quiz_results` (settings, "Tests on … none yet") → `record_test` (8 questions, two partial, one weak: "6 of 8 · 75% · passed (pass mark 70%)", the weak spot, "Their quiz settings ask for 5 questions", the due review) → `get_quiz_results` by doc (the test, scored by Claude Code, the three missed questions), by subject ("1 of 11 lessons passed") → `get_path` ("test 75% ✓") → `undo_edit` → gone. Then one test was recorded again and **left for the owner**: DSA › "Sliding window", 75%, passed, scored by Claude Code (set `cmxs7bhi4000etwxbyys6f4fa`, its Undo on Home › From your agent, edit `cmxs7bhib000otwxbvd164row`), with its weak spot on the lesson. The two revoked tokens and the two taken-back edit rows were deleted.
 
@@ -441,6 +445,8 @@ The order puts **his own chat running a test** (his words: "agent scores answers
     - "Not tested yet" shows only in the expanded properties.
     - "A doc he owns with enough text" is not checked: nothing starts a test from the row yet.
 14. **The live check's order:** the screens show the kept test, taken after the check's own record, read, Undo and gone.
+
+**His call:** "test me on caching, don't show the answers yet" still answers the `quiz_me` playbook (a review quiz, as the fixture pins), while `record_test`'s card now comes first among its tools. Whether "test me on X" should mean a scored test (`test_lesson`) is his to say; the trigger "test me on this lesson" already leads to `test_lesson`.
 
 **What stage 4 should know:**
 - `services/recall/tests.service.ts` holds `recordAgentTest` and `undoTestRecord`: `startTest` goes beside them. `finishRecall` still refuses a set without a revision (409 `NOT_A_REVIEW`): stage 4 branches on `kind`. `scorePct`, `testVerdict` and the `none` effect are in `outcome.ts`, and `parseStoredOutcome` keeps the new fields.
