@@ -34,7 +34,7 @@ The first build creates the signing key in `keys/` (git-ignored). **Back up `key
 |---|---|
 | The screen: connect, the day's picture, where it shows, theme, quiet hours, Hide titles, Refresh now, Disconnect | `MainActivity.java`, `res/layout/activity_main.xml` |
 | One refresh: the lines, the widget, then the picture when it changed (outside quiet hours) | `Refresher.java` |
-| When: every 15 minutes while awake (0.5.1; it was 30), and exactly at the day's turns (00:01, 12:00, 18:00); one persisted job that chains the next | `Schedule.java`, `RefreshJob.java`, `Wake.java` |
+| When: every 15 minutes while awake (0.5.1; it was 30), and exactly at the day's turns (00:01, 12:00, 18:00); in quiet hours every hour, with no pictures (for the reminders' alarms); one persisted job that chains the next | `Schedule.java` (its rule `ShowRule.nextRefreshIn`), `RefreshJob.java`, `Wake.java` |
 | The widget (0.7.x): one card for one item with Later (`next` in the day's JSON), else the day; full, short and 4 × 1, one layout per look (Paper, Slate) and theme, made from three by `python widget-themes.py`; its pure rules | `DayWidget.java`, `CardRule.java` (`node build.mjs --test`), `res/layout/widget_day*.xml`; the mock-up `mockups/phone-app/widget.html` |
 | Later tapped on the widget: kept here first, sent at once or at the next refresh (with the time it was tapped) | `Laters.java`, `Api.later` (`POST /api/ambient/later`) |
 | The wallpaper, and the copy of yours | `Wallpapers.java` |

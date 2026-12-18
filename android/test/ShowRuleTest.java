@@ -52,6 +52,30 @@ public final class ShowRuleTest {
         check("quiet hours off: only end times", ShowRule.nextSwitch(at(19, 0), new long[] {ms(22, 30)}, false, 23 * 60, 7 * 60) == ms(22, 30));
         check("nothing to switch", ShowRule.nextSwitch(at(19, 0), new long[] {}, false, 0, 0) == 0);
         check("tomorrow's start when today's passed", ShowRule.nextAt(at(23, 30), 23 * 60) == at(23, 0).getTimeInMillis() + 86_400_000L);
+        // When the day is read again (Schedule; 12-18: quiet hours no longer stop it).
+        int night = 23 * 60;
+        int morning = 7 * 60;
+        check("awake: every 15 minutes", ShowRule.nextRefreshIn(10 * 60, true, night, morning) == 15);
+        check("a turn comes first (noon)", ShowRule.nextRefreshIn(11 * 60 + 50, true, night, morning) == 10);
+        check("quiet hours off: the night as the day", ShowRule.nextRefreshIn(23 * 60 + 30, false, night, morning) == 15);
+        check("quiet hours starting: an hour, not their end", ShowRule.nextRefreshIn(22 * 60 + 50, true, night, morning) == 60);
+        check("in quiet hours: every hour (it waited 7 h 31 min)", ShowRule.nextRefreshIn(23 * 60 + 30, true, night, morning) == 60);
+        check("the last hour lands a minute after their end", ShowRule.nextRefreshIn(6 * 60 + 30, true, night, morning) == 31);
+        check("short quiet hours: their end comes first", ShowRule.nextRefreshIn(12 * 60 + 50, true, 13 * 60, 13 * 60 + 30) == 41);
+        check("just before their end: a minute after it", ShowRule.nextRefreshIn(6 * 60 + 50, true, night, morning) == 11);
+        check("never 0 minutes", ShowRule.until(600, 600) == 1440);
+        // The whole night from 22:50 (a reminder made at 23:30 for 06:30 waited for 07:01 before): no gap over an hour,
+        // and a read at 07:01 for the morning's pictures.
+        int m = 22 * 60 + 50;
+        int longest = 0;
+        boolean landed = false;
+        for (int i = 0; i < 24 && !landed; i++) {
+            int step = ShowRule.nextRefreshIn(m, true, night, morning);
+            longest = Math.max(longest, step);
+            m = (m + step) % 1440;
+            landed = m == 7 * 60 + 1;
+        }
+        check("the night: no gap over an hour, then 07:01", longest <= 60 && landed);
         System.out.println(passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

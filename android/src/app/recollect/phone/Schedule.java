@@ -11,15 +11,12 @@ import java.util.Calendar;
  * When the picture refreshes: every 15 minutes while he is awake (0.5.1: was half an hour, so a reminder
  * reaches the phone sooner), and on the day's turns exactly (just
  * after midnight for the new date, noon and 18:00, when the server's states change: morning, working,
- * evening). Quiet hours wait for their end. One chained job (RefreshJob schedules the next), persisted
- * across restarts; a refresh that can't reach the server leaves everything as it was.
+ * evening). Quiet hours: the pictures wait for their end, and the day is read every hour (12-18, for the
+ * reminders' alarms; the rule and its tests are ShowRule.nextRefreshIn). One chained job (RefreshJob schedules
+ * the next), persisted across restarts; a refresh that can't reach the server leaves everything as it was.
  */
 final class Schedule {
     static final int JOB_ID = 1;
-    /** Minutes between refreshes while awake. */
-    static final int EVERY = 15;
-    /** The day's turns, in minutes after midnight. */
-    private static final int[] TURNS = {1, 12 * 60, 18 * 60};
 
     private Schedule() {}
 
@@ -27,23 +24,6 @@ final class Schedule {
     static boolean inQuiet(int m, int from, int to) {
         if (from == to) return false;
         return from < to ? (m >= from && m < to) : (m >= from || m < to);
-    }
-
-    /** Minutes from `m` forward to minute-of-day `target` (1..1440; never 0). */
-    static int until(int m, int target) {
-        int d = ((target - m) % 1440 + 1440) % 1440;
-        return d == 0 ? 1440 : d;
-    }
-
-    /** Pure: minutes until the next refresh, from minute-of-day `m`. */
-    static int nextInMinutes(int m, boolean quiet, int from, int to) {
-        int next = EVERY;
-        for (int t : TURNS) next = Math.min(next, until(m, t));
-        if (quiet && from != to && inQuiet((m + next) % 1440, from, to)) {
-            // Asleep: the next one is the end of quiet hours (a minute after, so the morning shows).
-            next = until(m, (to + 1) % 1440);
-        }
-        return next;
     }
 
     static void next(Context ctx) {
@@ -56,7 +36,7 @@ final class Schedule {
         }
         Calendar now = Calendar.getInstance();
         int m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
-        long delay = nextInMinutes(m, p.quiet(), p.quietFrom(), p.quietTo()) * 60_000L - now.get(Calendar.SECOND) * 1000L;
+        long delay = ShowRule.nextRefreshIn(m, p.quiet(), p.quietFrom(), p.quietTo()) * 60_000L - now.get(Calendar.SECOND) * 1000L;
         js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(ctx, RefreshJob.class))
                 .setMinimumLatency(Math.max(30_000L, delay))
                 // Runs by then even without a network (it then fails quietly and tries the next turn).

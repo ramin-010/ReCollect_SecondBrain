@@ -35,6 +35,36 @@ final class ShowRule {
         return c.getTimeInMillis();
     }
 
+    /** Minutes between the day's reads while he is awake (Schedule; 0.5.1: was half an hour). */
+    static final int EVERY = 15;
+    /** 12-18: minutes between the day's reads in quiet hours (no pictures then; the reminders' alarms still come). */
+    static final int QUIET_EVERY = 60;
+    /** The day's turns, in minutes after midnight: just after midnight for the new date, noon and 18:00. */
+    private static final int[] TURNS = {1, 12 * 60, 18 * 60};
+
+    /** Minutes from minute-of-day `m` forward to minute-of-day `target` (1..1440; never 0). */
+    static int until(int m, int target) {
+        int d = ((target - m) % 1440 + 1440) % 1440;
+        return d == 0 ? 1440 : d;
+    }
+
+    /**
+     * Minutes until the phone reads the day again, from minute-of-day `m` (Schedule). In quiet hours the pictures wait for
+     * their end, which is a turn too (a minute after it, so the morning shows); 12-18: the day is still read every
+     * QUIET_EVERY minutes, so a reminder made at night for the early morning reaches the phone's alarms (it waited for the
+     * end before, and rang nowhere).
+     */
+    static int nextRefreshIn(int m, boolean quiet, int from, int to) {
+        int next = EVERY;
+        for (int t : TURNS) next = Math.min(next, until(m, t));
+        if (quiet && from != to) {
+            int end = until(m, (to + 1) % 1440);
+            next = Math.min(next, end);
+            if (inQuiet((m + next) % 1440, from, to)) next = Math.min(QUIET_EVERY, end);
+        }
+        return next;
+    }
+
     /**
      * The next moment a picture must change by itself: the earliest end time still to come, or quiet hours
      * starting or ending (when they are on); 0 when there is none.
