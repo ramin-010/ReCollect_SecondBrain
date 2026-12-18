@@ -177,6 +177,14 @@ public final class Shell extends Activity {
         Session.inFront = true;
         // A system screen (notification access, the live wallpaper's picker, a permission) may have changed something.
         emit("changed", null);
+        // 12-18: a phone that stops the app (realme's cleanup, a swipe from Recents, Force stop) cancels its refresh job and
+        // the reminders' alarms, and only a restart, the live wallpaper or notification access brought them back: an app
+        // opened again rang nothing and its pictures stopped changing. Opening it brings both back (as Wake does).
+        final Context app = getApplicationContext();
+        work.execute(() -> {
+            Schedule.ensure(app);
+            Reminders.rearm(app);
+        });
     }
 
     @Override

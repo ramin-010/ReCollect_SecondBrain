@@ -108,9 +108,10 @@ final class Reminders {
 
     /**
      * Sets an alarm for each reminder still to come (cancelling the ones set before), saves the list for
-     * a reboot, and answers the ids now held (sorted, so a caller can tell whether they changed).
+     * a reboot, and answers the ids now held (sorted, so a caller can tell whether they changed). One at a time:
+     * a refresh and a rearm (the app opening, a restart) each cancel what the saved list names, then save theirs.
      */
-    static List<String> schedule(Context ctx, List<Alarm> alarms) {
+    static synchronized List<String> schedule(Context ctx, List<Alarm> alarms) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
         Prefs p = Prefs.of(ctx);
         List<String> held = new ArrayList<>();
@@ -137,7 +138,7 @@ final class Reminders {
     }
 
     /** Ring for reminders turned off (or a disconnect): every alarm the app set goes. */
-    static void cancelAll(Context ctx) {
+    static synchronized void cancelAll(Context ctx) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
         Prefs p = Prefs.of(ctx);
         if (am != null) cancelIds(ctx, am, idsOf(p.alarmsJson()));
