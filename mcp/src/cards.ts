@@ -269,7 +269,7 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
     },
     remove_topic: {
         use: '"take Sharding off my path", "remove that topic, I added it by mistake".',
-        not: 'keeping its place but not studying it (update_topic status "skipped"); the whole subject (delete_subject).',
+        not: 'keeping its place but not studying it (update_topic status "skipped"); the whole subject (delete_subject); a doc off its subject (update_doc subject null: at once when its topic holds nothing to lose).',
         params: { topicId: 'from get_path', reason: 'shown on their card when it only asks' },
         returns: 'a planned, empty topic: gone (Undo on Home); one with a doc, reviews, notes or sessions: a card that waits for their tap (its reviews go then; the doc stays).',
         example: { topicId: 'top_shard' },
@@ -405,11 +405,12 @@ export const CARDS: Readonly<Record<ToolName, ToolCard>> = {
         keywords: ['add to doc', 'append', 'extend', 'add section', 'add explanation', 'add example', 'at the end', 'bottom of my doc', 'practice questions', 'mermaid', 'sequence diagram', 'add to my lesson'],
     },
     update_doc: {
-        use: '"rename my kafka doc", "file it under DSA".',
-        not: 'its text (append_to_doc, replace_section); deleting it (trash_doc).',
-        returns: 'the doc’s new title or filing.',
+        use: '"rename my kafka doc", "file it under DSA", "take it off DSA, it shouldn’t be a topic there" (subject null).',
+        not: 'its text (append_to_doc, replace_section); deleting it (trash_doc); a planned topic with no doc (remove_topic).',
+        params: { subject: 'a subject name; null takes it off its subject’s path (the doc stays)' },
+        returns: 'the doc’s new title or filing. Off a path: at once when its topic holds nothing a delete would lose (Undo puts the topic and its coming reviews back); with done reviews, notes or sessions, a card that waits for their tap.',
         example: { docId: 'dockafka', title: 'Kafka internals' },
-        keywords: ['rename doc', 'retitle', 'doc title', 'move doc to subject', 'file under', 'categorize', 'make it the lesson', 'lesson for topic', 'link doc to topic', 'note'],
+        keywords: ['rename doc', 'retitle', 'doc title', 'move doc to subject', 'file under', 'categorize', 'make it the lesson', 'lesson for topic', 'link doc to topic', 'note', 'off subject', 'unfile', 'remove from subject'],
     },
     replace_section: {
         use: '"rewrite the Complexity section", "fix that part of my doc".',

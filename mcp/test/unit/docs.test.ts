@@ -169,14 +169,14 @@ describe('create_doc', () => {
         const res = await h.call('create_doc', { title: 'Heaps', markdown: 'x', subject: 'dsa' });
         expect(h.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/subjects', 'POST /api/agent/docs']);
         expect(res.text.split('\n')[0]).toBe(
-            'Created doc "Heaps" in DSA · id docNew1. It is topic 22 of 22, at the end of the DSA path; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic), and move_doc moves it now.'
+            'Created doc "Heaps" in DSA · id docNew1. It is topic 22 of 22, at the end of the DSA path; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic). Now: move_doc puts it inside a lesson, update_doc with subject null takes it off the path.'
         );
         expect(lastLine(res.text)).toBe(UNDO_OF('edit1'));
 
         // A page inside a doc that is also filed under the subject: only where it sits on the path.
         h = await connect({ 'GET /api/subjects': ok(subjects()), 'POST /api/agent/docs': created({ title: 'Heaps', subject: { id: 'subjDsa1', name: 'DSA' }, topicId: 'tNew', place: { position: 5, total: 5 }, parent: { id: 'docTrees', title: 'Trees' } }) });
         const page = await h.call('create_doc', { title: 'Heaps', markdown: 'x', subject: 'dsa', parentId: 'docTrees' });
-        expect(page.text.split('\n')[0]).toMatch(/where it belongs\. It is also topic 5 of 5, at the end of the DSA path\.$/);
+        expect(page.text.split('\n')[0]).toMatch(/where it belongs\. It is also topic 5 of 5, at the end of the DSA path \(update_doc with subject null takes it off\)\.$/);
     });
 
     it('the code door says a subject alone makes a new topic at the end of its path; the web keeps its words', async () => {
@@ -301,6 +301,26 @@ describe('update_doc', () => {
         });
         expect((await h.call('update_doc', { docId: 'docA', title: 'Heaps' })).text).toBe('Nothing to change: doc docA is "Heaps" · no subject.');
         expect((await h.call('update_doc', { docId: 'docA' })).text).toBe('Send title, subject or topicId.');
+    });
+
+    it('subject null takes it off its path, with the Undo line; a topic that holds anything only asks (12-18, bug 14)', async () => {
+        h = await connect({
+            'PATCH /api/agent/docs/docA': ok({ id: 'docA', title: 'Heaps', subject: null, topicId: null, changes: ['took it off the DSA path (its 4 coming reviews with it)'], editId: 'e10' }),
+        });
+        const off = await h.call('update_doc', { docId: 'docA', subject: null });
+        expect(h.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['PATCH /api/agent/docs/docA']);
+        expect(h.requests[0]!.body).toEqual({ subjectId: null });
+        expect(off.text).toBe(['Updated doc docA: took it off the DSA path (its 4 coming reviews with it).', 'Now "Heaps" · no subject.', UNDO_OF('e10')].join('\n'));
+
+        const text = 'Take "Heaps" off its path (a lesson doc, 4 reviews): its 4 reviews go for good; the doc stays';
+        h = await connect({
+            'PATCH /api/agent/docs/docA': ok({ id: 'docA', title: 'Heaps', subject: { id: 'subjDsa1', name: 'DSA' }, topicId: 't1', changes: [], editId: null, asked: { suggestionId: 's1', text } }),
+        });
+        expect((await h.call('update_doc', { docId: 'docA', subject: null })).text).toBe(`Asked: ${text}. Nothing changes until they tap "Do it" on Home (Suggested).`);
+
+        const both = await h.call('update_doc', { docId: 'docA', subject: null, topicId: 't1' });
+        expect(both).toEqual({ text: 'subject null takes it off its path and topicId puts it on one: send one of them.', isError: true });
+        expect(h.requests).toHaveLength(1);
     });
 });
 

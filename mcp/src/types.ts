@@ -136,6 +136,8 @@ export interface DocUpdated {
     parent?: { id: string; title: string | null } | null;
     /** DOC_FOLDERS_PLAN F9: after a move into a folder, that folder (null otherwise; an older server sends none). */
     folder?: DocFolderRef | null;
+    /** subjectId null on a topic that holds anything: the delete_topic card waiting for their tap (bug 14). */
+    asked?: { suggestionId: string; text: string };
 }
 
 export interface DocAppended {

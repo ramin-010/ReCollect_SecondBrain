@@ -262,8 +262,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             if (doc.place && doc.subject) {
                 const at = `topic ${doc.place.position} of ${doc.place.total}, ${doc.place.position === doc.place.total ? 'at the end of' : 'on'} the ${doc.subject.name} path`;
                 lines[lines.length - 1] += parentId && !doc.folder
-                    ? ` It is also ${at}.`
-                    : ` It is ${at}; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic), and move_doc moves it now.`;
+                    ? ` It is also ${at} (update_doc with subject null takes it off).`
+                    : ` It is ${at}; to add it under a lesson instead pass parentId (a page inside that doc) or topicId (a planned topic). Now: move_doc puts it inside a lesson, update_doc with subject null takes it off the path.`;
             }
             if (doc.nextRevision) lines.push(`Revision scheduled: first review ${doc.nextRevision}.`);
             else if (doc.subject) lines.push('Not scheduled for revision (schedule_revision starts it).');
@@ -279,27 +279,30 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
         {
             title: "Change a doc's title or filing",
             description:
-                'Rename a doc (live if it is open), file it under a subject, or make it the note of a planned topic on a path (topicId: the topic is then in progress). ' +
+                'Rename a doc (live if it is open), file it under a subject or take it off its path (subject null; the doc stays), or make it the note of a planned topic on a path (topicId: the topic is then in progress). ' +
                 'A doc is on one path once. The user can undo it.',
             input: {
                 docId: zDocId,
                 title: z.string().trim().min(1, 'title is empty').max(200).optional().describe('The new title.'),
-                subject: zSubjectName.optional().describe('A subject name to file it under (its topic moves there if it has one).'),
+                subject: zSubjectName.nullable().optional().describe('A subject name to file it under (its topic moves there if it has one); null takes it off its subject’s path.'),
                 topicId: zId('topic').optional().describe('A planned topic (get_path shows ids) whose note this doc is.'),
             },
             annotations: CHANGES,
         },
         async ({ docId, title, subject, topicId }) => {
             if (title === undefined && subject === undefined && topicId === undefined) throw new ToolError('Send title, subject or topicId.');
+            if (subject === null && topicId) throw new ToolError('subject null takes it off its path and topicId puts it on one: send one of them.');
             const resolved = subject ? await resolveSubject(api, subject) : null;
             const result = await api.patch<DocUpdated>(`/api/agent/docs/${docId}`, {
                 ...(title !== undefined ? { title } : {}),
-                ...(resolved ? { subjectId: resolved.id } : {}),
+                ...(resolved ? { subjectId: resolved.id } : subject === null ? { subjectId: null } : {}),
                 ...(topicId ? { topicId } : {}),
             });
             const filing = [result.subject ? `in ${result.subject.name}` : 'no subject', ...(result.topicId ? [`topic ${result.topicId}`] : [])].join(' · ');
-            if (!result.editId) return `Nothing to change: doc ${result.id} is ${quote(result.title, 100)} · ${filing}.`;
-            return withUndo(`Updated doc ${result.id}: ${result.changes.join(', ')}.\nNow ${quote(result.title, 100)} · ${filing}.`, result);
+            // 12-18 (bug 14): a topic holding anything a delete would lose (done reviews, notes, sessions) leaves only on their tap.
+            const asked = result.asked ? `Asked: ${result.asked.text}. Nothing changes until they tap "Do it" on Home (Suggested).` : null;
+            if (!result.editId) return asked ?? `Nothing to change: doc ${result.id} is ${quote(result.title, 100)} · ${filing}.`;
+            return withUndo(`Updated doc ${result.id}: ${result.changes.join(', ')}.\nNow ${quote(result.title, 100)} · ${filing}.${asked ? `\n${asked}` : ''}`, result);
         }
     );
 

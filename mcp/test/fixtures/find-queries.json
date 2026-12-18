@@ -53,6 +53,8 @@
     { "q": "rename a doc", "tools": ["update_doc"], "held": false },
     { "q": "move my Kafka doc into the System Design subject", "tools": ["update_doc"], "held": true },
     { "q": "make this doc the lesson for the load balancing topic", "tools": ["update_doc"], "held": false },
+    { "q": "take my heaps doc off the DSA subject, it shouldn't be a topic there", "tools": ["update_doc", "remove_topic"], "held": true },
+    { "q": "unfile this doc from its course", "tools": ["update_doc", "remove_topic"], "held": false },
     { "q": "rewrite the summary section of my doc", "tools": ["replace_section", "edit_doc_part"], "held": false },
     { "q": "replace everything under 'Pitfalls' with this", "tools": ["replace_section", "edit_doc_part"], "held": true },
     { "q": "the complexity part of my note is wrong, redo it", "tools": ["replace_section", "edit_doc_part"], "held": false },
