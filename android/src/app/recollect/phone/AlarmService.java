@@ -52,6 +52,12 @@ public final class AlarmService extends Service {
 
     /** From ReminderAlarm: ring this reminder (false when the service could not start: the caller notifies instead). */
     static boolean start(Context ctx, String id, String text) {
+        // 12-18: only when its screen and its Snooze and Dismiss can show. With the app's notifications off (Android 13's
+        // prompt refused) or its Alarms channel turned off, the sound looped for 10 minutes with nothing on screen to stop it.
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm == null || !nm.areNotificationsEnabled()) return false;
+        NotificationChannel own = nm.getNotificationChannel(CHANNEL);
+        if (own != null && own.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         try {
             Intent i = new Intent(ctx, AlarmService.class).setAction(ACTION_RING).putExtra(Reminders.EXTRA_ID, id).putExtra(Reminders.EXTRA_TEXT, text);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
