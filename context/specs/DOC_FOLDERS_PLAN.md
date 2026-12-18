@@ -1,6 +1,6 @@
 # Folders in the docs list
 
-_Plan written 2026-12-18 (Fable) from Ramin's task of 12-08. Status: **planned, not built.** Opus builds it; nothing here is built on Fable. One additive migration._
+_Plan written 2026-12-18 (Fable) from Ramin's task of 12-08. Status: **built and committed on 12-18, stages 1-4 (§11); not deployed: his deploy needs the migration `20261218120000_doc_folders`.** Opus built it; nothing here was built on Fable. One additive migration._
 
 ## 0. What he asked, in his words
 
@@ -323,3 +323,52 @@ Rules for the builder: `STATE.md` §1 and §7 "Always"; QA accounts on dev (`qa@
 - Ask Kaaga lists the three folder tools (the `all` set). Asked in Read, it withholds `move_doc` (DOC_WRITE_TOOLS) but not `create_folder`, which can put the open doc in a folder through `docIds`. His call whether Read should withhold the folder tools too.
 - `folderNamesFor(userId, rootIds)` (`services/docs/docFolders.service.ts`) is the helper §4.2 names, for stage 2's `GET /api/docs/:id` folder and the search path.
 - An agent's folder rows on Home have no doc (`docId` null): the summary and Undo only.
+
+### Stage 4 (12-18 night, Opus): wrap-up
+
+**Commits** (not pushed): recollect `d8af570`; this section in the root repo. No backend or mcp change.
+
+**What was wrong at mid widths, and the fixes:**
+1. **The deepest page's trail at 1024.** A page four levels into a doc in a folder shows six crumbs: Docs / folder / top doc / … / parent / title. On QA: `Docs / System design reading / System Design (demo) / … / LRU and LFU / Approximations`. Five of them did not shrink, so at 1024 with the sidebar open the trail ran 172 px under the page's actions ("Saved", Read, Share…), and the page's own title shrank to nothing. At 1366 all six fit whole.
+   - **The fold.** Under 1280 px, a trail with a folder and two or more docs above reads `Docs / System design reading / … / Approximations`. The "…" menu lists every doc above, top first, a step in each. This is `trailCrumbs(trail, fold)` in `DocPage.tsx`, driven by a `(max-width: 1279px)` flag like `narrow`. At 1024 the folder and the title keep 98% of their 1366 widths: about 5 px short, so only the last letter of each fades.
+   - **The shrink.** Wider, or with no folder, the docs between "Docs" and the title give way first when room runs short (`Navbar.tsx`: `shrink-[100]` down to `min-w-[4em]`, their words fading). Then the folder (`Crumb.keep`, new in `topBarStore.ts`) and the title share what is left. "Docs" and "…" keep their size. A deep page with no folder at 1024 reads `Docs / System Design (demo) / … / LRU and LFU / Approximations`, the two docs between cut to a few fading letters and the title whole.
+   - **"Ellipsis" in the task became a fade.** DESIGN.md says never "…" for a cut title, and every crumb already faded through FadeText.
+   - **Why the fold, beyond the brief's shrink.** Shrinking alone could not keep the folder and the title readable at 1024: there are about 390 px for six crumbs beside the actions. At best each of the two lost a third of its name, with the middle crumbs down to one faded letter.
+2. **The library at 1024.** With the app's sidebar open the list is about 500 px wide. The fixed subject, status and edited columns (the `max-width: 1100px` grid) left a title cell of 30-50 px, so a folder's name ran one letter a line, and so did any long doc title. This predates folders.
+   - The rows now follow the list's own width (`container: lib-list / inline-size` on `.lib-list`). A list of 660 px or less hides the subject column (the rail names the subjects). Its tree also steps 14 px a level, not 20 (`--lib-step`, which the empty folder's line uses too).
+   - So a page five steps in (the folder, then four levels of pages) keeps its word whole. Title cells at 1024: the folder 194 px, its docs 180, the pages 166 down to 124.
+   - The phone's rules (under 768 px) still win. At 390 the tree steps 14 px too, since that list is 358 px.
+
+**The walk:** `recollect/tests/shots/doc-folders.mjs` gains `PART=4`.
+- The folder "System design reading" holds System Design (demo), How the web works (demo) and CAP Theorem (reading demo). It is made and deleted through the API.
+- It checks the trail at 1024 without the folder, then with it at 1366 and at 1024 (light and dark). It also checks the "…" menu; the library's title cells at 1024, with the demo's pages open to the deepest; the subject column at 1536; and the folder at 390, light and dark.
+- `session()` takes a viewport. `PART=<n>` now runs that stage only; before, any value other than 1 or 2 ran both.
+
+**Checks after the last change:**
+- Backend `npm run typecheck` 0, both halves.
+- Backend integration in one run (`recollect_test_fable`), 10 files, 104/104: `doc-folders`, `agent-doc-folders`, `agent-docs`, `agent-doc-pages`, `doc-pages`, `docs`, `doc-sharing`, `account-export`, `trash-topics` (the trash suite) and `doc-search`.
+- App `npx tsc --noEmit` 0.
+- eslint on every app file stages 1-4 changed: `DocsLibrary`, `FolderDialog`, `NewDocDialog`, `DocPage`, `MoveDocDialog`, `SidebarLibrary`, `NoteFinder`, the phone library page, `docApi`, `tree`, `docStore`, `Navbar`, `topBarStore` and the walk. It is clean apart from older lines: `docApi.ts`'s two `no-explicit-any` errors, and `Navbar.tsx`'s unused `useViewStore` import and `<img>` warning.
+- The walk: `PART=4` 26/26, `PART=1` 23/23, no page errors.
+- **`PART=2` was not run again.** Each run leaves its Untitled doc in QA's trash (the app can only empty the whole trash). Its checks sit at 1536 and in the phone library, where none of this reaches: no fold at 1536, and the 390 trail is one link.
+- **Not run:**
+  - The editor tests: `DocPage.tsx` changed only in the trail.
+  - The mcp tests: the orchestrator's word, since another worker's `mcp/` changes were mid-way; the night's final check runs them. Stage 3's 117/117 and typecheck 0 stand for the folder tools.
+
+**Screens** (`screens/`, at 1.25; the 390 ones at 2):
+- 1048: the deepest page at 1366, light, its six crumbs whole.
+- 1049: the same page at 1024, light (`Docs / System design reading / … / Approximations`). 1050: the same in dark.
+- 1051: the library at 1536, dark: the folder open, System Design (demo) open on its pages, the subject column there.
+- 1052: the library at 1024, light: the folder open and the demo's pages open to the deepest, no subject column, 14 px steps.
+- 1053 and 1054: the library at 390, light and dark: the folder open with its three docs.
+
+QA is as it was: no folder, and the three docs top-level and loose with their edit times unchanged. The walk checks this, and it was read again afterwards.
+
+**How the build differs from §8's stage 4:**
+1. The mid-width fixes above were not in the plan.
+2. The mcp tests were left to the night's final check.
+3. STATE §5, §6, §7 and HISTORY are the orchestrator's. That means his deploy list gaining `20261218120000_doc_folders`, and kaaga-setup's count of 106 tools (STATE §2 says 103).
+
+**His calls:**
+- A narrow list now hides the subject column for every row, folder or not. That is a list of 660 px or less: windows up to about 1220 px with the sidebar open.
+- The fold's line is the window's 1280 px, not the room the trail really has. So with the sidebar closed between 1024 and 1279 px it folds where six crumbs might just fit. Measuring the trail in `Navbar` would be exact, but it needs care so it doesn't flip back and forth; it was left out.
