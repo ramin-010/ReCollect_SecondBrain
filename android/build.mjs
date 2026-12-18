@@ -233,8 +233,9 @@ console.log(`\nBuilt ${path.relative(process.cwd(), apk)}: ${(fs.statSync(apk).s
 
 // The release build rides with the backend (the owner, 11-23 night): backend/assets/phone/kaaga.apk and its description
 // kaaga.json are committed in the backend's repo, so every backend deploy carries the newest app, Settings > Phone app
-// offers it and the apps on phones offer to update to it. Never the QA one (the laptop's server serves that from build/).
-if (!QA) {
+// offers it and the apps on phones offer to update to it. Never the QA one (the laptop's server serves that from build/), and
+// never a test build (12-18: --debug copied a debuggable APK with a newer build number there, which phones would be offered).
+if (!QA && !DEBUG) {
     const served = path.join(ROOT, '..', 'backend', 'assets', 'phone', 'kaaga.apk');
     fs.mkdirSync(path.dirname(served), { recursive: true });
     fs.copyFileSync(apk, served);
