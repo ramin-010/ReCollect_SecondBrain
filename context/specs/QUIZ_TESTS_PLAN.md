@@ -1,6 +1,6 @@
 # Quiz settings per subject, tests on a doc, exams on a subject
 
-_Plan written 2026-12-18 (Fable) from Ramin's two tasks of 12-03 and his answer of 12-18. Status: **built and committed on 12-18, stages 1-7 (§11); not deployed: his deploy needs the migration `20261218130000_quiz_tests`. The real-model check (§9) still waits for his yes.** Opus built it; nothing here was built on Fable. One additive migration. Built after [DOC_FOLDERS_PLAN](DOC_FOLDERS_PLAN.md)._
+_Plan written 2026-12-18 (Fable) from Ramin's two tasks of 12-03 and his answer of 12-18. Status: **built and committed on 12-18, stages 1-7 (§11); not deployed: his deploy needs the migration `20261218130000_quiz_tests`. One real review quiz passed on 12-19 (§11, the end); the fuller real-model check of a test, an exam and multiple choice (§9) still waits for his yes.** Opus built it; nothing here was built on Fable. One additive migration. Built after [DOC_FOLDERS_PLAN](DOC_FOLDERS_PLAN.md)._
 
 ## 0. What he asked, in his words
 
@@ -677,4 +677,4 @@ The order puts **his own chat running a test** (his words: "agent scores answers
 
 - Home's review Quiz me sheet walked with mocked routes (`PART=review` in `tests/shots/quiz-tests.mjs`): 25/25, "Knew it" offered in a review, focus on "Next question" after a check; one old word fixed ("1 of 3 answers strong"), app `8c631ea`; screens 1077-1080.
 - **The real-model check could not run:** with his yes (~$0.04, one review quiz on QA), the first call stopped at "The AI is paused: the Claude key was not accepted" (dev's `CLAUDE_API_KEY` refused; nothing spent). Run it once the key works, before the deploy: every question request now carries the changed instruction and the new answer-format fields.
-
+- **12-19, the key replaced: the small check passed.** One real review quiz on the QA account through `startRecall` (Opus 5.5): the API took the new answer format, 5 questions came back, and one typed answer was graded weak ($0.0396 + $0.0197 = $0.0593). Not covered by it: a test, an exam, multiple choice, and how well the lesson labels are spread (§9).
