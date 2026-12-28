@@ -1,0 +1,17 @@
+node_modules/
+.expo/
+dist/
+.toolchain/
+*.log
+# The Android project's outputs (stage 5)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+# Signing keys never live here (they stay in ../android/keys/)
+*.jks
+*.keystore
+*.p12
+# The local module's own outputs, and the older staging copy of its Java (superseded by modules/kaaga-device)
+modules/*/android/build/
+/native/

@@ -1,0 +1,36 @@
+// Pictures of the screens side by side, to judge them: node scripts/sheet.mjs <out folder> [look]
+import path from 'node:path';
+import { SEEDED, enterApp, openPhone, tid } from './lib.mjs';
+const out = process.argv[2];
+const look = process.argv[3] ?? 'paper-light';
+const phone = await openPhone({ look, home: 'tab' });
+const { page } = phone;
+const url = phone.url;
+phone.url = (r) => `${url(r)}&device=1`;
+await enterApp(phone, SEEDED, '/');
+await tid(page, 'home-date').waitFor({ timeout: 200_000 });
+const later = tid(page, 'offer-no');
+const snap = async (n, ms = 1200) => {
+  await page.waitForTimeout(ms);
+  await page.screenshot({ path: path.join(out, `${look}-${n}.png`) });
+};
+await snap('1home', 1500);
+if (await later.count()) await later.click();
+await tid(page, 'tab-library').click();
+await snap('2library');
+await tid(page, 'tab-you').click();
+await snap('3you');
+await tid(page, 'you-settings').click();
+await snap('4settings', 1800);
+await tid(page, 'phone-refresh').scrollIntoViewIfNeeded();
+await snap('5settings', 600);
+await tid(page, 'set-signout').scrollIntoViewIfNeeded();
+await snap('6settings', 600);
+await tid(page, 'back').click();
+await page.waitForTimeout(500);
+await tid(page, 'you-look').click();
+await snap('7look', 4500);
+await tid(page, 'screens-lock').click();
+await snap('8wallpaper', 6000);
+console.log([...new Set(phone.errors)].slice(0, 5));
+await phone.browser.close();

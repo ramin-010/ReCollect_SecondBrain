@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kaaga's mark (KAAGA_REBRAND_PLAN; the logo set's app icon): one circle in four slices, the third pulled out to the
+     right, at the logo set's app-icon scale and centred on its visual centre in the adaptive icon's 108 grid (inside the
+     66 dp safe zone). Drawn from recollect/components/brand/kaaga (the same geometry). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="22.950" android:translateY="25.200" android:scaleX="0.1125" android:scaleY="0.1125">
+        <path android:fillColor="@color/icon_ink" android:pathData="M256,80L256,80A176,176 0 0,1 401.86,157.5L110.14,157.5A176,176 0 0,1 256,80Z" />
+        <path android:fillColor="@color/icon_ink" android:pathData="M101.61,171.5L410.39,171.5A176,176 0 0,1 431.86,249L80.14,249A176,176 0 0,1 101.61,171.5Z" />
+        <path android:fillColor="@color/icon_ink" android:pathData="M120.14,263L471.86,263A176,176 0 0,1 450.39,340.5L141.61,340.5A176,176 0 0,1 120.14,263Z" />
+        <path android:fillColor="@color/icon_ink" android:pathData="M110.14,354.5L401.86,354.5A176,176 0 0,1 256,432L256,432A176,176 0 0,1 110.14,354.5Z" />
+    </group>
+</vector>

@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Kaaga",
+    "slug": "kaaga-phone",
+    "version": "1.0.0",
+    "scheme": "kaaga",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "app.kaaga.phone",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "ios": {
+      "bundleIdentifier": "app.kaaga.phone",
+      "supportsTablet": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": ["expo-router", "expo-font", "expo-secure-store"]
+  }
+}

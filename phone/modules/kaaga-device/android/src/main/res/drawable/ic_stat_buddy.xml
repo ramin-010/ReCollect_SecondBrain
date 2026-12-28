@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The status bar's icon (the buddy's notes, reminders): Kaaga's mark alone, white on clear, 24 dp, with the wider gaps
+     the logo set uses at small sizes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:translateX="-2.056" android:translateY="-1.037" android:scaleX="0.05093" android:scaleY="0.05093">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M256,80L256,80A176,176 0 0,1 395.35,148.5L116.65,148.5A176,176 0 0,1 256,80Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M100.01,174.5L411.99,174.5A176,176 0 0,1 431.52,243L80.48,243A176,176 0 0,1 100.01,174.5Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M120.48,269L471.52,269A176,176 0 0,1 451.99,337.5L140.01,337.5A176,176 0 0,1 120.48,269Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M116.65,363.5L395.35,363.5A176,176 0 0,1 256,432L256,432A176,176 0 0,1 116.65,363.5Z" />
+    </group>
+</vector>

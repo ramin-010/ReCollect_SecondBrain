@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ours, in place of react-native-screens' own (an app's resource wins over a library's): a page comes in by a short, quick slide. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/fast_out_slow_in">
+    <translate android:fromXDelta="0%" android:toXDelta="18%" android:duration="130" />
+    <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="110" />
+</set>

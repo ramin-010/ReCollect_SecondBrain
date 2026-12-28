@@ -1,0 +1,121 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Persisted refresh jobs come back after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The buddy's notes (0.3.0); asked on Android 13 and newer when he turns them on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Stage 11 (his item 10c): reminders on the minute from Android 12; the person allows it from the checklist. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 0.7.5: a reminder that rings is a real alarm: a full-screen alarm with looping sound and vibration (AlarmService). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 0.9.0 (PHONE_UPDATE_PLAN): the app installs its own updates through Android's installer, which asks the person to
+         confirm; Android asks once to allow it ("Install unknown apps"). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The ringing alarm lights the display (Android 14 asks for this). -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+
+    <!-- The live lock screen (0.4.1) draws each app's own icon: Android 11+ lets the app see the launchable apps' icons. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- The shell's mic (0.7.0): Android's own speech recognizer, when the phone has one. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
+    <application>
+        <service
+            android:name="app.kaaga.device.RefreshJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name="app.kaaga.device.DayWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/day_widget" />
+        </receiver>
+
+        <!-- 0.4.0, the live lock screen: the pictures drawn by the app, with the notification icons. -->
+        <service
+            android:name="app.kaaga.device.DayWallpaper"
+            android:exported="true"
+            android:label="@string/live_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+
+        <!-- Which apps have notifications waiting (their icons only), once he allows it. -->
+        <service
+            android:name="app.kaaga.device.NotifIcons"
+            android:exported="true"
+            android:label="@string/notif_icons_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 0.6.0: a question's quick answer or reply from its notification, and the alarm that switches a
+             picture to its plain twin at an end time or quiet hours (both sent only by the app itself). -->
+        <receiver
+            android:name="app.kaaga.device.Asks"
+            android:exported="false" />
+        <receiver
+            android:name="app.kaaga.device.Pictures"
+            android:exported="false" />
+
+        <!-- 0.5.0: a reminder's alarm (set by the app itself; nothing outside may send it). -->
+        <receiver
+            android:name="app.kaaga.device.ReminderAlarm"
+            android:exported="false" />
+
+        <!-- 0.7.5: the ringing alarm (sound, vibration, the full-screen screen with Snooze and Dismiss). -->
+        <service
+            android:name="app.kaaga.device.AlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <activity
+            android:name="app.kaaga.device.AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Recollect" />
+
+        <!-- 0.9.0: Android's installer answers here (the app's own PendingIntent; nothing outside may send it). -->
+        <receiver
+            android:name="app.kaaga.device.Updates"
+            android:exported="false" />
+
+        <receiver
+            android:name="app.kaaga.device.Wake"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

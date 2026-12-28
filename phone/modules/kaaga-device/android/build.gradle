@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.kaaga.device'
+version = '1.0.0'
+
+// The app's version and build number are the app module's; -PkaagaQa makes the test app that lives beside the real one.
+def qa = project.hasProperty('kaagaQa')
+
+android {
+  namespace "app.kaaga.device"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    buildConfigField "String", "VERSION", "\"${rootProject.ext.kaagaVersion}${qa ? '-qa' : ''}\""
+    buildConfigField "int", "VERSION_CODE", "${rootProject.ext.kaagaCode}"
+    buildConfigField "boolean", "QA", "${qa}"
+  }
+  buildFeatures {
+    buildConfig true
+  }
+}

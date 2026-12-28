@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's tokens (0.4.0), dark steps: a near-black page, cards a step up, the accent lifted. -->
+<resources>
+    <color name="page">#0E0E10</color>
+    <color name="surface">#17171A</color>
+    <color name="surface_2">#212125</color>
+    <color name="card_ring">#232327</color>
+    <color name="ink_1">#F4F4F5</color>
+    <color name="ink_2">#A9A9B1</color>
+    <color name="ink_3">#86868F</color>
+    <color name="icon">#8C8C95</color>
+    <color name="accent">#A3ABFF</color>
+    <color name="accent_fill">#7B85FF</color>
+    <color name="accent_soft">#26284A</color>
+    <color name="main">#F4F4F5</color>
+    <color name="switch_off">#3A3A41</color>
+    <color name="press">#14FFFFFF</color>
+    <color name="press_on_main">#1A000000</color>
+
+    <color name="w_ground">@color/w_dark_ground</color>
+    <color name="w_ring">@color/w_dark_ring</color>
+    <color name="w_ink_1">@color/w_dark_ink_1</color>
+    <color name="w_ink_2">@color/w_dark_ink_2</color>
+    <color name="w_ink_3">@color/w_dark_ink_3</color>
+    <color name="w_line_strong">@color/w_dark_line_strong</color>
+    <color name="w_set">@color/w_dark_set</color>
+    <color name="wp_ground">@color/wp_dark_ground</color>
+    <color name="wp_ring">@color/wp_dark_ring</color>
+    <color name="wp_ink_1">@color/wp_dark_ink_1</color>
+    <color name="wp_ink_2">@color/wp_dark_ink_2</color>
+    <color name="wp_ink_3">@color/wp_dark_ink_3</color>
+    <color name="wp_line_strong">@color/wp_dark_line_strong</color>
+    <color name="wp_set">@color/wp_dark_set</color>
+</resources>

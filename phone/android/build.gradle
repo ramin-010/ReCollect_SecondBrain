@@ -1,0 +1,44 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+// One place for the app's version. The build number is the minutes since 2026-01-01 UTC, as the app before it had, so a
+// later build is always newer to Android and to the app's own updater.
+ext {
+  kaagaVersion = '1.0.0'
+  kaagaCode = (int) ((System.currentTimeMillis() - 1767225600000L) / 60000L)
+}
+
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+  }
+  dependencies {
+    classpath('com.android.tools.build:gradle')
+    classpath('com.facebook.react:react-native-gradle-plugin')
+    def kotlinVersion = findProperty('android.kotlinVersion')
+    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
+  }
+}
+
+allprojects {
+  repositories {
+    google()
+    mavenCentral()
+    maven { url 'https://www.jitpack.io' }
+  }
+}
+
+// The native builds' working folders, kept short for the same reason (Windows' 260 characters).
+subprojects { p ->
+  p.plugins.withId('com.android.library') {
+    p.android.externalNativeBuild.cmake.buildStagingDirectory = new File(rootProject.projectDir, ".n/${Integer.toHexString(p.name.hashCode())}")
+    p.android.defaultConfig.externalNativeBuild.cmake.arguments '-DCMAKE_OBJECT_PATH_MAX=240'
+  }
+  p.plugins.withId('com.android.application') {
+    p.android.externalNativeBuild.cmake.buildStagingDirectory = new File(rootProject.projectDir, '.n/app')
+    p.android.defaultConfig.externalNativeBuild.cmake.arguments '-DCMAKE_OBJECT_PATH_MAX=240'
+  }
+}
+
+apply plugin: "expo-root-project"
+apply plugin: "com.facebook.react.rootproject"
