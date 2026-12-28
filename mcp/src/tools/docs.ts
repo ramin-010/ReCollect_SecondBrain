@@ -3,6 +3,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { drawingSchema } from './drawingSchema.js';
+import { DRAW_FIRST, DRAW_GUIDE } from '../ink.js';
 import { ApiError } from '../api.js';
 import { ToolError } from '../errors.js';
 import { dayOf, plural, quote, withUndo } from '../format.js';
@@ -20,7 +21,9 @@ const INK_GUIDE =
     'One role keeps one colour in every section (never a colour per section); no heavy fills (none or semi, pattern for a small accent). ' +
     'Check it with preview_diagram theme "dark".';
 const INK_ADD =
-    'Notebook ink (local development): send drawing.ops instead of diagram for an editable pen drawing; afterBlockId puts it after a block. ' +
+    'Draw a diagram in a doc by hand, as pen strokes and handwriting the user can edit: send drawing.ops; afterBlockId (from get_outline) puts it after a block, else it goes at the end. ' +
+    'This is the default for every diagram. diagram (a board of boxes in Mermaid flowchart text, laid out by Kaaga) is only for when they ask for a board or a canvas by name. ' +
+    'create_doc’s guide: true tells how to draw one that reads well. ' +
     'Use unique ids, e.g. [{type:"path",id:"a",d:"M0 40 Q50 0 120 40",color:"green",arrow:12},{type:"text",id:"b",text:"Start",y:50}]; a shared group id moves new strokes together. ' +
     INK_GUIDE;
 const INK_UPDATE =
@@ -76,6 +79,9 @@ export const MARKDOWN_GUIDE = [
     '- One newline inside a paragraph is a space: leave a blank line between paragraphs.',
 ].join('\n');
 
+/** The same guide where the backend paints ink: drawings first, the fences for when they are asked for. */
+const INK_MARKDOWN_GUIDE = MARKDOWN_GUIDE.replace(/^- Diagrams: .*$/m, () => `- ${DRAW_FIRST}\n- ${DRAW_GUIDE}\n- When they ask for a board or a Mermaid diagram:`);
+
 const SAME_MARKDOWN = 'Same Markdown as create_doc: ## headings, callouts (> [!TIP]), <details> toggles, ```mermaid diagrams (checked on write: a broken one is a 400 naming its line), ```canvas diagrams (Mermaid flowchart syntax), task lists.';
 
 // ─── Canvas boards ─────────────────────────────────────────────────────
@@ -123,6 +129,7 @@ export const STUDY_NOTE_LINE =
     'Studying this with them? When explaining a part of it took real work in this chat (a new explanation, an example that made it click, a step or a term the doc lacks, a correction) and it would help their next revision, offer once to add it under its heading (append_to_doc with heading and after); add only on their yes. A question answered in a sentence or two, or anything the doc already says or implies, needs no offer.';
 
 export function registerDocTools(server: McpServer, ctx: ToolContext): void {
+    const drawFirst = ctx.notebookInk ? ` ${DRAW_FIRST}` : '';
     const { api } = ctx;
     const web = ctx.set === 'web';
 
@@ -205,7 +212,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
         'create_doc',
         {
             title: 'Create a doc',
-            description: web
+            description: (web
                 ? WEB_DOC_WORDS.create_doc
                 : "Create a new doc from Markdown. Optionally file it under a subject (by name) and schedule spaced revision " +
                   '(revise: true → reviews on their usual days; needs a subject). ' +
@@ -214,7 +221,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                   'pitfalls in a > [!WARNING] callout, and 3–5 self-test questions as <details> toggles at the end. ' +
                   'search_docs first: extending an existing doc (append_to_doc) beats a duplicate. ' +
                   'Markdown: GitHub style plus callouts (> [!TIP]), <details> toggles, ```mermaid diagrams (checked on write: a broken one is a 400 naming its line, nothing stored) and ```canvas boards (Mermaid flowchart text). ' +
-                  'Before your first doc, call it with only guide: true: it answers the full Markdown and diagram guide and creates nothing.',
+                  'Before your first doc, call it with only guide: true: it answers the full Markdown and diagram guide and creates nothing.') + drawFirst,
             input: {
                 guide: z.boolean().optional().describe('true: answer the writing guide and create nothing (send nothing else).'),
                 title: z.string().trim().min(1, 'A doc needs a title').max(200).optional().describe('The doc title (shown above the body). Needed unless guide.'),
@@ -231,7 +238,7 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
         },
         async ({ guide, title, markdown, subject, topicId, revise, create_subject_if_missing, parentId }) => {
             // The full guide on request (MCP_MEMORY_PLAN §4.10): a host with tools only (no prompts) can still read it.
-            if (guide) return `${MARKDOWN_GUIDE}\n\nThe whole note recipe, with worked examples, is the note_recipe prompt where the app shows prompts.`;
+            if (guide) return `${ctx.notebookInk ? INK_MARKDOWN_GUIDE : MARKDOWN_GUIDE}\n\nThe whole note recipe, with worked examples, is the note_recipe prompt where the app shows prompts.`;
             if (!title || !markdown) throw new ToolError('Send title and markdown (or only guide: true for the writing guide).');
             // REVISION_SCHEDULE_PLAN §5.1: a page inside a lesson takes the lesson's subject (the server checks).
             if (revise && !subject && !topicId && !parentId) throw new ToolError('revise needs a subject or a topicId: pass subject (a name from list_subjects) or the planned topic it is the note of.');
@@ -315,7 +322,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             description: web
                 ? WEB_DOC_WORDS.append_to_doc
                 : 'Add Markdown to an existing doc: at its end (a new section, self-test questions), or with heading inside that section, after the paragraph whose words you quote in after (a note that helped them, on their yes). It appears live if the doc is open; the user’s own text is never touched. ' +
-                  SAME_MARKDOWN,
+                  SAME_MARKDOWN +
+                  drawFirst,
             input: {
                 docId: zDocId,
                 markdown: zMarkdown.min(1, 'markdown is empty').describe('What to add, in Markdown.'),
@@ -359,7 +367,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
                 'Markdown starting with such a heading replaces the old one too (a rename); else only the body is replaced. ' +
                 "An unknown heading fails with the doc's headings. Read the doc first (read_doc). " +
                 'A ```canvas fence sent back with its %% id line (from read_doc) updates that board in place, keeping the boxes the user arranged (update_canvas does it without rewriting the section). ' +
-                SAME_MARKDOWN,
+                SAME_MARKDOWN +
+                drawFirst,
             input: {
                 docId: zDocId,
                 heading: z.string().trim().min(1, 'heading is empty').max(300).describe('The text of the heading whose section to replace, e.g. "Complexity".'),
@@ -405,8 +414,8 @@ export function registerDocTools(server: McpServer, ctx: ToolContext): void {
             ctx,
             'add_canvas',
             {
-                title: 'Add a canvas or a notebook drawing',
-                description: `${ADD_CANVAS} ${INK_ADD}`,
+                title: 'Draw a diagram in a doc',
+                description: INK_ADD,
                 input: {
                     docId: zDocId,
                     diagram: diagramInput.optional(),

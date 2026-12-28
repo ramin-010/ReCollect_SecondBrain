@@ -18,6 +18,8 @@ Don't ask the user to arrange anything, and never write coordinates.
 
 ## Which diagram
 
+**If `add_canvas` takes `drawing`, draw by hand by default**, every kind of diagram: write the note's text without a diagram fence, `get_outline` for the block ids, then `add_canvas` with `drawing.ops` and `afterBlockId` for each (`create_doc` with `guide: true` says how to draw one that reads well). The fences below are then only for when the user asks for a board or a Mermaid diagram by name. If it takes no `drawing`, use the fences:
+
 | What you show | Use |
 |---|---|
 | Architecture, request or data flow, components and who calls whom, a concept map | a ```canvas board (the user can drag and edit it) |

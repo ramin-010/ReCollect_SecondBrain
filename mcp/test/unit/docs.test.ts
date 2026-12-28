@@ -1,3 +1,4 @@
+import { INK_CARD } from '../../src/ink.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TOKEN, UNDO, UNDO_OF, UUID_RE, connect, fail, lastLine, ok, type Harness } from './harness.js';
 import { subjects } from './fixtures.js';
@@ -394,6 +395,37 @@ describe('notebook drawings', () => {
             expect(Object.keys(tool.inputSchema.properties ?? {})).toContain('drawing');
             expect(tool.description).toContain('never a colour per section');
         }
+    });
+
+    it('makes a drawing the default everywhere a chat reads about diagrams, only where ink is on', async () => {
+        const rule = 'Diagrams are hand drawings by default';
+        for (const set of ['code', 'web'] as const) {
+            h = await connect({}, { set });
+            expect(h.client.getInstructions()).not.toContain(rule);
+            expect((await h.client.listTools()).tools.find((t) => t.name === 'create_doc')!.description).not.toContain(rule);
+            expect((await h.call('create_doc', { guide: true })).text).not.toContain(rule);
+            await h.close();
+            h = await connect({}, { set, notebookInk: true });
+            expect(h.client.getInstructions()).toContain(rule);
+            expect((await h.client.listTools()).tools.find((t) => t.name === 'create_doc')!.description).toContain(rule);
+            const guide = (await h.call('create_doc', { guide: true })).text;
+            expect(guide).toContain(rule);
+            expect(guide).toContain('A letter is about 0.6');
+            expect(guide.indexOf(rule)).toBeLessThan(guide.indexOf('```canvas holds a diagram'));
+            expect((await h.call('find_tools', { query: 'write a doc' })).text).toContain(rule);
+            expect((await h.call('find_tools', { query: 'draw the architecture diagram' })).text).toContain('unless they ask for one by name');
+            await h.close();
+        }
+        h = await connect({});
+    });
+
+    it('the guide’s own example strokes are valid ones', async () => {
+        h = await connect({ 'POST /api/agent/docs/docA/canvas/new': ok({ id: 'docA', canvasId: 'cv_Ab3dE6gH9jK0', editId: 'e1' }) }, { notebookInk: true });
+        const guide = (await h.call('create_doc', { guide: true })).text;
+        const ops = [...guide.matchAll(/^\s+(\{type:.*?\})\s{2}\(/gm)].map((m) => JSON.parse(m[1]!.replace(/([{,])([a-z]+):/g, '$1"$2":')) as Record<string, unknown>);
+        expect(ops).toHaveLength(4);
+        expect((await h.call('add_canvas', { docId: 'docA', drawing: { ops } })).isError).toBe(false);
+        expect((await h.call('add_canvas', { docId: 'docA', drawing: INK_CARD.example.drawing })).isError).toBe(false);
     });
 
     it('adds path and text, then sends revision-guarded edits through the canvas route', async () => {

@@ -31,6 +31,7 @@ import { newChatMemory, registerFolderTools, type ChatMemory } from './tools/fol
 import { registerStudyTools } from './tools/study.js';
 import { registerPocketTools } from './tools/pocket.js';
 import { registerFileTools } from './tools/files.js';
+import { DRAW_FIRST, inkOnFor } from './ink.js';
 
 export const SERVER_NAME = 'kaaga';
 
@@ -612,8 +613,9 @@ export interface ServerOptions {
     chats?: ChatMemory;
     /**
      * NOTEBOOK_CANVAS_PLAN: notebook ink (pen drawings the backend paints in a local browser) is a trial on local
-     * development; production refuses it. Only a server told so lists ink's parameters and guide (a dev script's
-     * catalogue passes it; KAAGA_NOTEBOOK_INK=1 for a local stdio server). Every other listing keeps the classic canvas tools.
+     * development; production refuses it. Only a server told so lists ink, and there it is the default for every diagram
+     * (ink.ts): this option, or KAAGA_NOTEBOOK_INK=1 in its process (a local stdio server; dev's backend/.env, for its /mcp
+     * door and Ask Kaaga). Every other listing keeps the classic canvas tools.
      */
     notebookInk?: boolean;
 }
@@ -652,7 +654,9 @@ export function doorPolicy(set: ToolSet, opts: { groups?: readonly ToolGroup[]; 
 export function createKaagaServer(options: ServerOptions): McpServer {
     const set: ToolSet = options.set ?? (options.workMode ? 'office' : 'code');
     // A new folder's question comes before everything else (EASY_SETUP_PLAN §3.5).
-    const instructions = options.folder?.isNew && set !== 'excluded' && set !== 'web' ? `${NEW_FOLDER_INSTRUCTIONS(options.folder.name)} ${INSTRUCTIONS_OF[set]}` : INSTRUCTIONS_OF[set];
+    const ink = inkOnFor(options.notebookInk);
+    const usual = ink && set !== 'office' && set !== 'excluded' ? `${INSTRUCTIONS_OF[set]} ${DRAW_FIRST}` : INSTRUCTIONS_OF[set];
+    const instructions = options.folder?.isNew && set !== 'excluded' && set !== 'web' ? `${NEW_FOLDER_INSTRUCTIONS(options.folder.name)} ${usual}` : usual;
     const policy = doorPolicy(set, { ...(options.groups ? { groups: options.groups } : {}), ...(options.listed ? { listed: options.listed } : {}) });
     const server = new McpServer({ name: SERVER_NAME, version: versionOf(policy.listed) }, { instructions });
     const registry = new Map<string, RegisteredTool>();
@@ -669,7 +673,7 @@ export function createKaagaServer(options: ServerOptions): McpServer {
         chats: options.chats ?? newChatMemory(),
         policy,
         listChanged: () => server.sendToolListChanged(),
-        ...((options.notebookInk ?? process.env['KAAGA_NOTEBOOK_INK'] === '1') ? { notebookInk: true } : {}),
+        ...(ink ? { notebookInk: true } : {}),
     };
     // EASY_SETUP_PLAN §7: their own word on what this chat is moves it between a work folder's set and the full one
     // (the work brief turns into the full brief, and back); the tools list changes, the instructions stay.
@@ -708,9 +712,9 @@ export function createKaagaServer(options: ServerOptions): McpServer {
     registerPocketTools(server, ctx);
     registerFileTools(server, ctx);
     if (set === 'web' || set === 'code' || set === 'office') registerFindTools(server, ctx);
-    registerPrompts(server, set);
+    registerPrompts(server, set, ink);
     const everything = leanToolList(server, policy);
-    ctx.catalogue = () => catalogueOf(set, everything, policy);
+    ctx.catalogue = () => catalogueOf(set, everything, policy, ink);
     guardCalls(server, ctx, registry, () => ctx.set ?? set, options.trace, options.onCall);
     return server;
 }
@@ -720,8 +724,9 @@ export function createKaagaServer(options: ServerOptions): McpServer {
  * call is told about. Built once per process per door (the texts never change while it runs), reachable tools only.
  */
 const CATALOGUES = new Map<string, Promise<CatalogueEntry[]>>();
-function catalogueOf(set: ToolSet, everything: () => Promise<ListToolsResult['tools']>, policy: DoorPolicy): Promise<CatalogueEntry[]> {
-    let built = CATALOGUES.get(set);
+function catalogueOf(set: ToolSet, everything: () => Promise<ListToolsResult['tools']>, policy: DoorPolicy, ink: boolean): Promise<CatalogueEntry[]> {
+    const key = ink ? `${set}+ink` : set;
+    let built = CATALOGUES.get(key);
     if (!built) {
         built = everything().then((tools) =>
             tools.map((t) => ({
@@ -732,8 +737,8 @@ function catalogueOf(set: ToolSet, everything: () => Promise<ListToolsResult['to
                 level: TOOL_LEVELS[t.name as ToolName] ?? 2,
             }))
         );
-        built.catch(() => CATALOGUES.delete(set));
-        CATALOGUES.set(set, built);
+        built.catch(() => CATALOGUES.delete(key));
+        CATALOGUES.set(key, built);
     }
     return built.then((list) => list.filter((t) => policy.reachable.has(t.name)));
 }

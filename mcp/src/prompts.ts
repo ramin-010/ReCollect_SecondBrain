@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { DRAW_FIRST, DRAW_GUIDE, inkSteps } from './ink.js';
 import { PLAYBOOKS } from './playbooks.js';
 
 /** src/ in tests, dist/ when built: the skill sits beside both, in ../skills. */
@@ -46,7 +47,7 @@ export const markChat = (kind: 'build' | 'study' | 'work'): string =>
     `The user says this chat is ${MARK_WORDS[kind]}, from now on. Call Kaaga's set_chat with kind "${kind}" and by "user" (with this chat's session key if you have one), then confirm it in one short line and go on with what we were doing.`;
 const MARK_TITLES = { build: 'building', study: 'learning', work: 'work' } as const;
 
-export function registerPrompts(server: McpServer, set?: string): void {
+export function registerPrompts(server: McpServer, set?: string, ink = false): void {
     if (set !== 'web' && set !== 'excluded') {
         for (const kind of ['study', 'build', 'work'] as const) {
             server.registerPrompt(
@@ -70,7 +71,7 @@ export function registerPrompts(server: McpServer, set?: string): void {
     if (set === 'web' || set === 'code' || set === undefined) {
         for (const p of PLAYBOOKS) {
             server.registerPrompt(p.id, { title: p.title, description: `The steps for: ${p.title.toLowerCase()}, with the Kaaga tools to use.` }, () => ({
-                messages: [{ role: 'user', content: { type: 'text', text: `${p.title}, with Kaaga. The steps:\n${p.steps}` } }],
+                messages: [{ role: 'user', content: { type: 'text', text: `${p.title}, with Kaaga. The steps:\n${ink ? inkSteps(p.id, p.steps) : p.steps}` } }],
             }));
         }
     }
@@ -98,7 +99,7 @@ export function registerPrompts(server: McpServer, set?: string): void {
                     role: 'user',
                     content: {
                         type: 'text',
-                        text: `${noteRecipe()}\n\n---\n\n${
+                        text: `${noteRecipe()}\n\n---\n\n${ink ? `In this Kaaga, instead of the fences above: ${DRAW_FIRST}\n${DRAW_GUIDE}\n\n` : ''}${
                             topic?.trim()
                                 ? `Write a Kaaga note on: ${topic.trim()}. Follow the recipe above: one create_doc call, then fix anything its answer reports, once.`
                                 : 'Follow the recipe above for the note I ask for next.'

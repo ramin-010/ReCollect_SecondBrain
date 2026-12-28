@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { renderCard, LEVEL_WORDS } from '../card.js';
 import { AREAS, CARDS, WEB_CARDS } from '../cards.js';
 import { buildIndex, search, words, type FindEntry, type FindIndex } from '../find.js';
+import { INK_CARD, inkSteps } from '../ink.js';
 import { PLAYBOOKS, type Playbook } from '../playbooks.js';
 import { READ_ONLY, defineTool, errorResult, type CatalogueEntry, type ToolContext, type Via } from '../tool.js';
 import type { ToolName } from '../server.js';
@@ -139,10 +140,11 @@ export function registerFindTools(server: McpServer, ctx: ToolContext): void {
                 if (added.size) ctx.listChanged?.();
             }
             const parts: string[] = [];
-            if (playbook) parts.push(`How to do it: ${playbook.title}\n${playbook.steps}`);
+            if (playbook) parts.push(`How to do it: ${playbook.title}\n${ctx.notebookInk ? inkSteps(playbook.id, playbook.steps) : playbook.steps}`);
             const cards = hits.map((h) => {
                 const e = entries.get(h.entry.name)!;
-                const c = card(e.name, ctx.set);
+                const own = card(e.name, ctx.set);
+                const c = own && ctx.notebookInk && e.name === 'add_canvas' ? { ...own, ...INK_CARD } : own;
                 if (!c) return `${e.name} · ${e.title}`;
                 const how = added.has(e.name) ? 'turned_on' : listed.has(e.name) ? 'listed' : 'runner';
                 return renderCard({ name: e.name, title: e.title, level: e.level, inputSchema: e.inputSchema, card: c, how, runner: runnerFor(e.level) });
