@@ -2,9 +2,9 @@
 // named for, on its wire, while one day goes by behind it, with what Kaaga says at each hour. One clock (`day`, 0 to 4)
 // sets the sky, the sun on its arc and the moon after it. Still when the phone asks for less motion.
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
+import { Animated, Easing, Platform, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { fonts } from '../theme';
+import { fonts, useStill } from '../theme';
 import { Press, T } from './base';
 import { KaagaMark } from './KaagaMark';
 
@@ -105,19 +105,12 @@ function Crow({ sleepy }: { sleepy: boolean }) {
 export function DayPicture() {
   const [at, setAt] = useState(0);
   const [held, setHeld] = useState(false);
-  const [still, setStill] = useState(false);
+  const still = useStill();
   const [width, setWidth] = useState(0);
   const day = useRef(new Animated.Value(0)).current;
   const words = useRef(new Animated.Value(1)).current;
   const from = useRef(0);
 
-  useEffect(() => {
-    let alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((on) => alive && setStill(on));
-    return () => {
-      alive = false;
-    };
-  }, []);
   useEffect(() => {
     if (held || still) return;
     const next = setTimeout(() => setAt((n) => (n + 1) % HOURS.length), STAY);

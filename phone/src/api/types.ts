@@ -1,5 +1,5 @@
-// Only the fields the phone reads, as the server sends them. (The backend tests that would pin each of
-// them, PHONE_APP_RN_PLAN P9, are not written yet: until then a renamed field shows only here.)
+// Only the fields the phone reads, as the server sends them. Each is pinned by the backend's test
+// tests/integration/phone-app-contract.test.ts (P9): a field added here is added there too.
 
 export interface User {
   _id: string;

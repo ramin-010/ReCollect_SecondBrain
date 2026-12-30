@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, Rect } from 'react-native-svg';
-import { useTheme } from '../theme';
+import { useStill, useTheme } from '../theme';
 import type { Ink } from './base';
 
 const R = 176;
@@ -19,10 +19,11 @@ export function KaagaMark({ size = 20, ink = 'ink1', color, working = false }: {
   const uid = `kg${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const gap = gapFor(size);
   const h = (2 * R - gap * 3) / 4;
+  const still = useStill();
   const a = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!working) {
-      a.setValue(1);
+    if (!working || still) {
+      a.setValue(working ? 0.6 : 1);
       return;
     }
     const loop = Animated.loop(
@@ -30,7 +31,7 @@ export function KaagaMark({ size = 20, ink = 'ink1', color, working = false }: {
     );
     loop.start();
     return () => loop.stop();
-  }, [working, a]);
+  }, [working, a, still]);
   return (
     <Animated.View style={{ width: size, height: size, opacity: a }} accessibilityElementsHidden importantForAccessibility="no">
       <Svg width={size} height={size} viewBox="58.9 38.9 434.2 434.2">

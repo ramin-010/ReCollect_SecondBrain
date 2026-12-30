@@ -22,6 +22,15 @@ export function pictureUrl(d: DeviceState, screen: PhoneScreen, x: Design, width
   return `${API_BASE}/api/ambient/wallpaper.png?${q}`;
 }
 
+/** The size Look shows a phone screen's picture at. */
+export const LOOK_WIDTH = 540;
+
+/** The two pictures Look opens with, fetched while the person is still on the page before it: Look waited a quarter of a second for them. */
+export function readyPictures(d: DeviceState | null): void {
+  if (!d?.connected) return;
+  for (const screen of ['lock', 'home'] as const) void Image.prefetch(pictureUrl(d, screen, appliedDesign(d, screen), LOOK_WIDTH)).catch(() => undefined);
+}
+
 export function Picture({ url, height, label, dim, testID }: { url: string; height: number; label: string; dim?: boolean; testID?: string }) {
   const { c } = useTheme();
   // The last picture stays, dimmed, while the next one loads.

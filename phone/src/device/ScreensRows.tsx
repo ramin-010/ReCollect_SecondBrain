@@ -9,7 +9,7 @@ import { Sheet } from '../parts/Sheet';
 import { radius, space } from '../theme';
 import { KaagaDevice, useDevice, type PictureTheme } from './index';
 import { connectThisPhone } from './PhoneRows';
-import { Picture, appliedDesign, pictureUrl } from './Picture';
+import { LOOK_WIDTH, Picture, appliedDesign, pictureUrl } from './Picture';
 
 export function ScreensRows() {
   const d = useDevice();
@@ -34,7 +34,7 @@ export function ScreensRows() {
           const title = s === 'lock' ? 'Lock screen' : 'Home screen';
           return (
             <Press key={s} label={`${title}. ${d[s] ? 'Kaaga’s picture' : 'Your own picture'}`} feedback="fade" onPress={() => router.push({ pathname: '/wallpaper', params: { screen: s } })} testID={`screens-${s}`} style={{ flex: 1, alignItems: 'center', paddingVertical: space.s, borderRadius: radius.card }}>
-              <Picture url={pictureUrl(d, s, appliedDesign(d, s), 540)} height={264} dim={!d[s]} label={title} />
+              <Picture url={pictureUrl(d, s, appliedDesign(d, s), LOOK_WIDTH)} height={264} dim={!d[s]} label={title} />
               <T v="row" style={{ marginTop: 10 }}>
                 {title}
               </T>

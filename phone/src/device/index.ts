@@ -150,6 +150,9 @@ export function useDevice(): DeviceState | null {
   );
 }
 
+/** The phone's state now, for something done once (a screen that shows it uses `useDevice`). */
+export const readDevice = (): DeviceState | null => state;
+
 /** The phone's events (an alarm to show, text shared in, diagnostics sent). */
 export function useDoorEvents(fn: (e: DoorEvent) => void): void {
   useEffect(() => {

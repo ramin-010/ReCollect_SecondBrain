@@ -12,6 +12,8 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { api, type FollowThread, type Memory, type ThreadPatch } from '@/api';
 import { keys, onOpen } from '@/data/query';
 import { useUser } from '@/data/session';
+import { readDevice } from '@/device';
+import { readyPictures } from '@/device/Picture';
 import { SOURCE_WORDS, buddyName, dayWords } from '@/logic/words';
 import { Button, Field, IconButton, Press, Skeleton, T } from '@/parts/base';
 import { Group, GroupRow } from '@/parts/Group';
@@ -61,6 +63,7 @@ export default function You() {
       const t = setTimeout(() => {
         router.prefetch('/settings');
         router.prefetch('/look');
+        readyPictures(readDevice());
       }, 250);
       return () => clearTimeout(t);
     }, [router]),

@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { API, SEEDED, assertFakeBackend, client, enterApp, noteShows, ok, openPhone, realSpend, shot, summary, tid, typeInto } from './lib.mjs';
 
-assertFakeBackend();
+await assertFakeBackend();
 
 // The account is made once; after that only Kaaga's note is set again (the server allows five sign-ups an hour).
 const seed = (note, only = false) => execFileSync('node', [path.resolve(import.meta.dirname, 'seed.mjs'), note, ...(only ? ['note-only'] : [])], { stdio: 'inherit' });

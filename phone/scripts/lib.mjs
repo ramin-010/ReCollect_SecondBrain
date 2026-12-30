@@ -2,7 +2,6 @@
 // a browser sized like the phone, sign-in through the app's own screen, numbered pictures into
 // second_brain/screens, and a small API client for setting a test account up.
 // Playwright and its Chromium come from the web app's install (nothing extra is fetched).
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +12,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const { chromium, selectors } = require(path.join(ROOT, 'recollect', 'node_modules', 'playwright'));
 
 export const APP = process.env.APP_URL ?? 'http://localhost:5173';
-export const API = process.env.API_URL ?? 'http://localhost:8002';
+export const API = process.env.API_URL ?? 'http://localhost:8012';
 export const SCREENS = path.join(ROOT, 'screens');
 const CHROME = process.env.CHROME_EXE ?? path.join(process.env.LOCALAPPDATA ?? '', 'ms-playwright', 'chromium-1234', 'chrome-win64', 'chrome.exe');
 
@@ -193,17 +192,10 @@ export async function removeAccount(who) {
   return gone.status === 200;
 }
 
-/**
- * The chat checks run only against a backend that I started with the scripted model on (ASSISTANT_FAKE): its
- * process id is written to .toolchain/fake-backend.pid when it is started that way. A backend restarted by
- * anyone else has lost the variable, and a chat check against it would call the real model, so this stops first.
- */
-export function assertFakeBackend() {
-  const file = path.join(ROOT, 'phone', '.toolchain', 'fake-backend.pid');
-  const want = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
-  const out = execFileSync('netstat', ['-ano'], { encoding: 'utf8' });
-  const pid = out.split(/\r?\n/).find((l) => /:8002\s/.test(l) && /LISTENING/.test(l))?.trim().split(/\s+/).pop() ?? '';
-  if (!want || pid !== want) throw new Error(`the dev backend (pid ${pid || 'none'}) is not the one started with ASSISTANT_FAKE (pid ${want || 'unknown'}): restart it that way first (see PHONE_APP_RN_LOG, "How the checks avoid AI money")`);
+/** The walks chat, so they run only on their own server (serve.mjs): there the chat is scripted and no paid model can be reached. */
+export async function assertFakeBackend() {
+  const what = await fetch(`${API}/healthz`).then((r) => r.status, () => 0);
+  if (new URL(API).port !== '8012' || !what) throw new Error('the walks run only on their own server: node scripts/serve.mjs, and node scripts/serve.mjs metro');
 }
 
 /**

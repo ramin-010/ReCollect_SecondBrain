@@ -15,3 +15,5 @@ android/local.properties
 # The local module's own outputs, and the older staging copy of its Java (superseded by modules/kaaga-device)
 modules/*/android/build/
 /native/
+# The packed release (30 MB a version; scripts/pack-release.mjs)
+/release/

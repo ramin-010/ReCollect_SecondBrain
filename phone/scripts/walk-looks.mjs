@@ -3,7 +3,7 @@
 // Run: N=2056 node scripts/walk-looks.mjs
 import { SEEDED, assertFakeBackend, client, enterApp, ok, openPhone, realSpend, shot, summary, tid } from './lib.mjs';
 
-assertFakeBackend();
+await assertFakeBackend();
 const api = client();
 await api.enter(SEEDED);
 const spent = await realSpend(api);

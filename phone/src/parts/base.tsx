@@ -4,7 +4,7 @@
 import { Check as CheckIcon } from 'lucide-react-native';
 import { useEffect, useRef, type ComponentRef, type ComponentType, type ReactNode, type Ref } from 'react';
 import { Animated, Easing, Pressable, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
-import { fonts, motion, radius, space, type, useTheme, type Palette, type TypeName } from '../theme';
+import { fonts, motion, radius, space, type, useStill, useTheme, type Palette, type TypeName } from '../theme';
 
 export type Ink = keyof Palette;
 export type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -30,7 +30,7 @@ interface PressProps {
   feedback?: 'tint' | 'fade' | 'none';
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
-  hitSlop?: number;
+  hitSlop?: number | { top: number; bottom: number };
   testID?: string;
 }
 
@@ -97,10 +97,12 @@ export function Button({ title, onPress, kind = 'out', wide, big, disabled, busy
 /** The round check: 44 px to touch, 22 to see. The row's one shape. */
 export function Check({ done, onPress, label, testID }: { done: boolean; onPress: () => void; label: string; testID?: string }) {
   const { c } = useTheme();
+  const still = useStill();
   const scale = useRef(new Animated.Value(done ? 1 : 0)).current;
   useEffect(() => {
+    if (still) return scale.setValue(done ? 1 : 0);
     Animated.timing(scale, { toValue: done ? 1 : 0, duration: motion.moment, easing: Easing.bezier(0.2, 0.9, 0.25, 1), useNativeDriver: true }).start();
-  }, [done, scale]);
+  }, [done, scale, still]);
   return (
     <Press onPress={onPress} label={label} role="checkbox" on={done} feedback="fade" testID={testID} style={{ width: space.tap, height: space.tap, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: done ? 0 : 1.75, borderColor: c.icon, backgroundColor: done ? c.accentFill : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
@@ -138,22 +140,26 @@ export function LinkText({ title, onPress, testID }: { title: string; onPress?: 
 /** A grey bar that breathes while its content loads. */
 export function Skeleton({ height = 18, width = '100%', style }: { height?: number; width?: number | `${number}%`; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
+  const still = useStill();
   const a = useRef(new Animated.Value(0.55)).current;
   useEffect(() => {
+    if (still) return a.setValue(0.8);
     const loop = Animated.loop(Animated.sequence([Animated.timing(a, { toValue: 1, duration: 700, useNativeDriver: true }), Animated.timing(a, { toValue: 0.55, duration: 700, useNativeDriver: true })]));
     loop.start();
     return () => loop.stop();
-  }, [a]);
+  }, [a, still]);
   return <Animated.View accessibilityLabel="Loading" style={[{ height, width, borderRadius: 10, backgroundColor: c.tint, opacity: a }, style]} />;
 }
 
 /** On or off. */
 export function Switch({ on, onChange, label, disabled, testID }: { on: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean; testID?: string }) {
   const { c } = useTheme();
+  const still = useStill();
   const x = useRef(new Animated.Value(on ? 1 : 0)).current;
   useEffect(() => {
+    if (still) return x.setValue(on ? 1 : 0);
     Animated.timing(x, { toValue: on ? 1 : 0, duration: motion.quick, useNativeDriver: true }).start();
-  }, [on, x]);
+  }, [on, x, still]);
   return (
     <Press onPress={() => onChange(!on)} label={label} role="switch" on={on} disabled={disabled} feedback="fade" testID={testID} style={{ height: space.tap, justifyContent: 'center' }}>
       <View style={{ width: 46, height: 28, borderRadius: 14, backgroundColor: on ? c.accentFill : c.icon, padding: 3 }}>
@@ -171,7 +177,7 @@ export function Segments<V extends string>({ options, value, onChange, label, pr
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <Press key={o.value} onPress={() => onChange(o.value)} label={o.title} role="radio" on={on} feedback={on ? 'none' : 'fade'} testID={`${prefix}-${o.value}`} style={{ flex: 1, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.raised : 'transparent' }}>
+          <Press key={o.value} onPress={() => onChange(o.value)} label={o.title} role="radio" on={on} feedback={on ? 'none' : 'fade'} testID={`${prefix}-${o.value}`} hitSlop={{ top: 4, bottom: 4 }} style={{ flex: 1, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.raised : 'transparent' }}>
             <T v="ui" c={on ? 'ink1' : 'ink2'} style={on ? null : { fontFamily: fonts.sansMedium }}>
               {o.title}
             </T>

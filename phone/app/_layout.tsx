@@ -20,12 +20,13 @@ import { DataProvider } from '@/data/query';
 import { SessionProvider, useSession } from '@/data/session';
 import { PhoneSide } from '@/device/PhoneSide';
 import { ToastHost } from '@/parts/Toast';
-import { ThemeProvider, useTheme } from '@/theme';
+import { ThemeProvider, useStill, useTheme } from '@/theme';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function Worlds() {
   const { c, mode } = useTheme();
+  const still = useStill();
   const { state } = useSession();
   const signedIn = state.status === 'in';
 
@@ -41,7 +42,7 @@ function Worlds() {
   return (
     <View style={{ flex: 1, backgroundColor: c.ground }}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground }, animation: 'slide_from_right', animationDuration: 160 }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground }, animation: still ? 'none' : 'slide_from_right', animationDuration: 160 }}>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="doc/[id]" />

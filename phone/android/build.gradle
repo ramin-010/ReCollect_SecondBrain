@@ -3,7 +3,7 @@
 // One place for the app's version. The build number is the minutes since 2026-01-01 UTC, as the app before it had, so a
 // later build is always newer to Android and to the app's own updater.
 ext {
-  kaagaVersion = '1.0.0'
+  kaagaVersion = '1.0.1'
   kaagaCode = (int) ((System.currentTimeMillis() - 1767225600000L) / 60000L)
 }
 

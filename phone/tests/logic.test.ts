@@ -8,6 +8,7 @@ import { takeFrames } from '../src/logic/frames';
 import { parseBlocks, parseInline } from '../src/logic/markdown';
 import { dayAfter, dayRows, daySummary, estimateMinutes } from '../src/logic/rows';
 import { parseSessionLog, sharedForLog } from '../src/logic/sessionLog';
+import { LOOKS, type Palette } from '../src/theme/tokens';
 import { agoWords, buddyName, clockWords, dateWords, dayOfLocal, dayWords, firstName, hhmmWords, minutesWords, parseClock, repeatWords, reviewWords } from '../src/logic/words';
 
 const at = (h: number, m = 0, day = 25) => new Date(2026, 11, day, h, m, 0, 0);
@@ -206,4 +207,36 @@ describe('the stream’s events', () => {
     const r = takeFrames(': keep-alive\n\nevent: done\r\ndata: {"stopped":"done"}\r\n\r\n');
     assert.deepEqual(r.frames, [{ event: 'done', data: '{"stopped":"done"}' }]);
   });
+});
+
+// The inks on the grounds the screens put them on, in the four looks (PHONE_APP_RN_PLAN A7: text at 4.5 to 1 or better;
+// an icon, a switch or a border that carries meaning at 3 to 1).
+describe('the four looks can be read', () => {
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const TEXT: Array<[keyof Palette, Array<keyof Palette>]> = [
+    ['ink1', ['ground', 'surface', 'group', 'raised', 'track', 'tint', 'tint2', 'accentTint']],
+    ['ink2', ['ground', 'surface', 'group', 'track', 'tint']],
+    ['ink3', ['ground', 'surface', 'group', 'tint']],
+    ['accent', ['ground', 'surface', 'group', 'accentTint']],
+    ['danger', ['ground', 'surface', 'group']],
+    ['attention', ['ground', 'surface', 'group', 'attentionTint']],
+    ['good', ['ground', 'surface', 'group']],
+    ['mainInk', ['main']],
+  ];
+  const SHAPES: Array<[keyof Palette, Array<keyof Palette>]> = [['icon', ['ground', 'surface', 'group']]];
+  for (const look of ['paper', 'slate'] as const)
+    for (const mode of ['light', 'dark'] as const)
+      it(`${look} ${mode}`, () => {
+        const p = LOOKS[look][mode];
+        const weak: string[] = [];
+        for (const [pairs, least] of [[TEXT, 4.5], [SHAPES, 3]] as const) for (const [ink, grounds] of pairs) for (const g of grounds) if (contrast(p[ink], p[g]) < least) weak.push(`${ink} on ${g} ${contrast(p[ink], p[g]).toFixed(2)}`);
+        assert.deepEqual(weak, []);
+      });
 });

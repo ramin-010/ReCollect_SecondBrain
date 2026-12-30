@@ -3,21 +3,23 @@
 import { X } from 'lucide-react-native';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
-import { motion, radius, space, useTheme } from '../theme';
+import { motion, radius, space, useStill, useTheme } from '../theme';
 import { IconButton, Press, T, type IconType } from './base';
 import { useBottomRoom } from './Screen';
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const { c } = useTheme();
   const bottom = useBottomRoom();
+  const still = useStill();
   const y = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!open) return;
+    if (still) return y.setValue(1);
     y.setValue(0);
     Animated.timing(y, { toValue: 1, duration: motion.moment, easing: Easing.bezier(0.2, 0.9, 0.25, 1), useNativeDriver: Platform.OS !== 'web' }).start();
-  }, [open, y]);
+  }, [open, y, still]);
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={open} transparent animationType={still ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: c.scrim }} />
         <Animated.View

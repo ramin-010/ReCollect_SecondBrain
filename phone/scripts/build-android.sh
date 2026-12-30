@@ -29,3 +29,5 @@ grep -a -q -F "$EXPO_PUBLIC_API_URL" "$bundle" || { echo "WRONG SERVER: $EXPO_PU
 if [ "${1:-qa}" != qa ] && grep -a -q -F "localhost:8002" "$bundle"; then echo "WRONG SERVER: the release carries the laptop's address"; rm -f "$bundle" "$apk"; exit 1; fi
 rm -f "$bundle"
 echo "SERVER OK: $EXPO_PUBLIC_API_URL"
+# The file and its description, ready for a server to offer.
+if [ "${1:-qa}" != qa ]; then node ../scripts/pack-release.mjs || exit 1; fi

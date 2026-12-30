@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FRESH, SEEDED, assertFakeBackend, client, emptyAccount, enterApp, noSpend, noteShows, ok, openPhone, realSpend, shot, signIn, summary, tid, typeInto } from './lib.mjs';
 
-assertFakeBackend();
+await assertFakeBackend();
 // A check that stops the walk leaves a picture of where it stopped (outside the repo's screens).
 let current = null;
 process.on('uncaughtException', async (err) => {
@@ -161,6 +161,11 @@ ok('a shared link is logged as time in one tap', await toastSays(page, 'Logged 3
 await tid(page, 'tab-library').click();
 await page.waitForTimeout(1500);
 ok('the note Kaaga made is in the library', (await page.locator('seen=[data-testid="lib-row"]', { hasText: 'walk to the lake' }).count()) === 1);
+if (!(await tid(page, 'lib-new').count())) {
+  // Seen once (12-30): the tap on Library changed nothing. Say what was there instead.
+  await shot(page, 'library-not-open');
+  console.log('  not open:', page.url(), await page.evaluate(() => [...document.querySelectorAll('[role=tab]')].map((e) => `${e.dataset.testid}=${e.ariaSelected}`).join(' ')), phone.errors.join(' | '));
+}
 await tid(page, 'lib-new').click();
 await typeInto(tid(page, 'lib-title'), 'A note from the walk');
 await shot(page, 'library-new-note');
